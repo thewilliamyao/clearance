@@ -10,6 +10,7 @@ import { INDEX_LABELS } from '../../src/game/labels.js';
 import { SharedIndex } from '../../src/game/shared-index.js';
 import { Draft, caps } from '../../editor/model.js';
 import { measure } from '../../editor/preview.js';
+import { wrapText, textWidth } from '../../src/engine/font.js';
 
 const snapshot = () => JSON.stringify({ days: DAYS.map((d) => [d.code, d.memo, d.issueNote, d.quota, d.pick]), req: Object.entries(REQUESTS).map(([k, r]) => [k, r.text, r.short, r.merit]), ask: ASK, lab: LEARNED_LABEL, text: TEXT });
 const box = (x, y, w, h) => [x, y, w, h];
@@ -21,21 +22,21 @@ export async function run(test) {
 
   await test('the lines read as they did before the text table (spot checks)', () => {
     assert.equal(t('order.title', { SHIFT: 3, SHIFTS: 7, NAME: 'CENSUS' }), 'WORK ORDER · SHIFT 3 OF 7 · CENSUS');
-    assert.equal(t('field.quotaBody', { FILED: 4, N: 6, BONUS: 24 }), '4 OF 6 REQUESTS FILED. RETURN FOR REVIEW NOW AND COLLECT A +24 DILIGENCE BONUS.');
+    assert.equal(t('field.quotaBody', { FILED: 4, N: 6, BONUS: 24 }), 'RETURN NOW FOR A +24 DILIGENCE BONUS.');
     assert.equal(t('global.recorderLine'), 'RECORDER 3-17');
     assert.equal(t('archive.title', { N: 1, S: '' }), 'ARCHIVE · 1 EXPOSURE ON FILE');
     assert.equal(t('shop.now', { SPEC: '80×60', CURRENT: '64×48' }), '80×60 (NOW 64×48)');
     assert.deepEqual(t('ending.filedText', { COUNT: 41, SUBJECTS: 23, FILED: 26 }).split('\n'), [
       'THE FILE ON RECORDER 3-17 IS COMPLETE.', '',
-      'EXPOSURES ON FILE: 41', 'EXPOSURES WITH SUBJECTS: 23', 'REQUESTS FILED: 26', '',
-      'EVERY EXPOSURE DESCRIBES THE ONE WHO TOOK IT: WHERE YOU WENT, WHAT YOU NOTICED, WHOM YOU CHOSE TO RECORD.',
-      'THE OFFICE THANKS YOU FOR YOUR SERVICE. YOUR CLEARANCE IS REVOKED.',
+      'EXPOSURES ON FILE: 41', 'REQUESTS FILED: 26', '',
+      'EVERY EXPOSURE DESCRIBES THE ONE WHO TOOK IT.',
+      'THE OFFICE THANKS YOU FOR YOUR SERVICE.',
     ]);
     assert.deepEqual(t('ending.exposedText', { COUNT: 9 }).split('\n'), [
-      'UNIT OCR-7, ISSUED TO RECORDER 3-17, WAS RETURNED WITH ITS BACK OPEN.', '',
-      'EXPOSURES LOST TO LIGHT: 9', 'RECORDS RECOVERED: 0', '', 'RECORDER 3-17 COULD NOT BE REACHED FOR COMMENT.',
+      'UNIT OCR-7 WAS RETURNED WITH ITS BACK OPEN.', '',
+      'EXPOSURES LOST TO LIGHT: 9', '', 'RECORDER 3-17 COULD NOT BE REACHED FOR COMMENT.',
     ]);
-    assert.ok(shiftLine(DAYS[0], 'memo').startsWith('RECORDER 3-17: WELCOME TO THE OFFICE OF CIVIC RECORD.'));
+    assert.equal(shiftLine(DAYS[0], 'memo'), 'WELCOME, RECORDER 3-17. TWO TONES ARE SUFFICIENT. PHOTOGRAPH WHAT IS REQUESTED, NOTHING MORE.');
     assert.equal(requestText({ key: 'again', arg: 7 }), 'THE SUBJECT OF EXPOSURE #007 AGAIN');
     assert.equal(requestShort({ key: 'again', arg: 7 }), 'SUBJECT #007 AGAIN');
     assert.equal(fill('{NOPE} {RECORDER}'), '{NOPE} 3-17', 'unknown placeholders stay as they are');
@@ -49,6 +50,19 @@ export async function run(test) {
       if (m.wide || m.over) bad.push(`${k} (${m.wide ? `${m.wide}px wide` : `${m.n} lines`})`);
     }
     assert.deepEqual(bad, []);
+  });
+
+  // William, Dec 2: "the story texts are too much ... make them concise". The work order's
+  // memo stays within two lines and its issue note on the paper (the bar is 289 px at most).
+  await test('the story as written is short: memos in two lines, issue notes on the paper', () => {
+    const long = [];
+    for (const d of DAYS) {
+      const n = wrapText(shiftLine(d, 'memo'), 284).length;
+      if (n > 2) long.push(`shift ${d.n} memo: ${n} lines`);
+      const w = d.issueNote ? textWidth('▸ ' + shiftLine(d, 'issueNote')) : 0;
+      if (w > 289) long.push(`shift ${d.n} issue note: ${w - 289} px off the paper`);
+    }
+    assert.deepEqual(long, []);
   });
 
   await test('no edits is the game as written; reset undoes everything', () => {

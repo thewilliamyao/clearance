@@ -8,48 +8,49 @@
 // earlier stages": 3, 3, 3, 4, 5, 5, and THE RECORDER).
 // quota: how many must be filed. The controller (editor/) edits code (the shift's name),
 // memo, issueNote, show, quota and pick; William's edits are in content/edits.json (content.js).
-// {RECORDER} and {UNIT} in the text are filled in when it's shown (text.js).
+// {RECORDER} and {UNIT} in the text are filled in when it's shown (text.js). Memos keep to two lines
+// and issue notes to one (William, Dec 2: "the story texts are too much ... make them concise").
 import { fill } from './text.js';
 
 export const DAYS = [
   {
     n: 1, code: 'ORIENTATION', modules: ['chroma', 'form'],
-    memo: 'RECORDER {RECORDER}: WELCOME TO THE OFFICE OF CIVIC RECORD. YOUR UNIT SEES IN TWO TONES. THIS IS SUFFICIENT. PHOTOGRAPH WHAT IS REQUESTED, NOTHING MORE. KEEP EACH SUBJECT INSIDE THE BRACKETS.',
+    memo: 'WELCOME, RECORDER {RECORDER}. TWO TONES ARE SUFFICIENT. PHOTOGRAPH WHAT IS REQUESTED, NOTHING MORE.',
     pick: [['red', 'blue'], ['rect'], ['circle'], ['light'], ['nothing'], ['green', 'yellow']], show: 3, quota: 2,
   },
   {
     n: 2, code: 'INVENTORY', modules: ['chroma', 'form', 'objects'],
-    memo: 'CALIBRATION ACCEPTED. AN INVENTORY MODULE HAS BEEN INSTALLED. IT KNOWS EIGHTY KINDS OF THING. IF IT DOES NOT KNOW A THING, THAT THING IS NOT ON RECORD.',
+    memo: 'YOUR UNIT NOW KNOWS EIGHTY KINDS OF THING. WHAT IT DOES NOT KNOW IS NOT ON RECORD.',
     pick: [['chair', 'cup', 'book', 'screen'], ['plant', 'clock', 'food', 'cup'], ['vehicle', 'street', 'bag'], ['animal'], ['triangle', 'sym'], ['screen', 'chair', 'vehicle', 'street']], show: 3, quota: 2,
   },
   {
     n: 3, code: 'CENSUS', modules: ['chroma', 'form', 'objects', 'faces'], issue: { sensor: 2 },
-    issueNote: 'FACES REQUIRE RESOLUTION. SENSOR III HAS BEEN ISSUED.',
-    memo: 'THE CITY IS MADE OF PEOPLE. THE OFFICE WOULD LIKE TO COUNT THEM. A CENSUS MODULE WITH LIVE FACE TRACKING HAS BEEN INSTALLED. SUBJECTS DO NOT NEED TO BE INFORMED.',
+    issueNote: 'FACES REQUIRE RESOLUTION: SENSOR III ISSUED.',
+    memo: 'THE CITY IS MADE OF PEOPLE. THE OFFICE WOULD LIKE TO COUNT THEM. SUBJECTS NEED NOT BE INFORMED.',
     pick: [['person'], ['face'], ['two'], ['withbag', 'onphone'], ['far'], ['crowd', 'withanimal']], show: 3, quota: 2,
   },
   {
     n: 4, code: 'SENTIMENT', modules: ['chroma', 'form', 'objects', 'faces', 'affect'], issue: { tone: 2 },
-    issueNote: 'FEELINGS HAVE SHADES. TONE III HAS BEEN ISSUED.',
-    memo: 'FACES ARE NOT ENOUGH. THE OFFICE IS INTERESTED IN HOW THEY FEEL. YOUR UNIT NOW READS FIFTY-TWO MOVEMENTS OF THE FACE. A HAPPY CITY IS AN ORDERLY CITY.',
+    issueNote: 'FEELINGS HAVE SHADES: TONE III ISSUED.',
+    memo: 'FACES ARE NOT ENOUGH. THE OFFICE IS INTERESTED IN HOW THEY FEEL. A HAPPY CITY IS AN ORDERLY CITY.',
     pick: [['smile'], ['nosmile'], ['away'], ['atyou'], ['eyesclosed', 'surprise']], show: 4, quota: 3,
   },
   {
     n: 5, code: 'PROFILE', modules: ['chroma', 'form', 'objects', 'faces', 'affect', 'intent'], issue: { sensor: 3 },
-    issueNote: 'JUDGEMENT REQUIRES DETAIL. SENSOR IV HAS BEEN ISSUED.',
-    memo: "THE INTENT MODULE HAS BEEN INSTALLED. IT HAS STUDIED OVER A BILLION CAPTIONED PICTURES AND IT HAS OPINIONS. THE OFFICE DOES NOT DEFINE 'SUSPICIOUS'. THE MODEL DOES. EVERY EXPOSURE NOW CARRIES A PROFILE.",
+    issueNote: 'JUDGEMENT REQUIRES DETAIL: SENSOR IV ISSUED.',
+    memo: "YOUR UNIT NOW HAS OPINIONS. THE OFFICE DOES NOT DEFINE 'SUSPICIOUS'. THE MODEL DOES.",
     pick: [['sadness', 'tired'], ['alone', 'waiting'], ['notbelong'], ['suspicious', 'outofplace'], ['hurry', 'abandoned', 'hiding'], ['waiting', 'alone', 'hiding']], show: 5, quota: 3,
   },
   {
     n: 6, code: 'CONTINUITY', modules: ['chroma', 'form', 'objects', 'faces', 'affect', 'intent'], issue: { tone: 4 },
-    issueNote: 'THE OFFICE SEES IN COLOUR. CHROMA HAS BEEN ISSUED.',
-    memo: 'A RECORD IS ONLY USEFUL IF IT CONTINUES. YOUR UNIT NOW REMEMBERS EVERY SUBJECT IT HAS PROFILED. FIND THEM AGAIN. THE OFFICE THANKS YOU FOR YOUR DILIGENCE.',
+    issueNote: 'THE OFFICE SEES IN COLOUR: CHROMA ISSUED.',
+    memo: 'YOUR UNIT REMEMBERS EVERY SUBJECT. FIND THEM AGAIN.',
     pick: [['again'], ['again'], ['unaware'], ['seen'], ['place']], show: 5, quota: 3,
   },
   {
     n: 7, code: 'REVIEW', modules: ['chroma', 'form', 'objects', 'faces', 'affect', 'intent'], issue: { sensor: 4, tone: 5, lens: 2 },
-    issueNote: 'FULL CLEARANCE GRANTED: SENSOR V, TRUE COLOUR, LENS III.',
-    memo: 'YOUR SERVICE IS UNDER REVIEW. FOR THIS FINAL SHIFT THE OFFICE GRANTS YOU FULL CLEARANCE: EVERY MODULE, FULL RESOLUTION, TRUE COLOUR. ONE REQUEST REMAINS.',
+    issueNote: 'FULL CLEARANCE: SENSOR V, TRUE COLOUR, LENS III.',
+    memo: 'YOUR SERVICE IS UNDER REVIEW. ONE REQUEST REMAINS.',
     pick: [['self']], show: 1, quota: 1,
   },
 ];
