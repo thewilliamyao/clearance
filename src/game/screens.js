@@ -2,7 +2,7 @@
 import { W, H, hex } from '../engine/screen.js';
 import { THEMES } from '../engine/palette.js';
 import { fitText } from '../engine/font.js';
-import { desk, paper, rule, seal, header, stamp, list, notice, bar, dim, hints, drawText, textWidth, wrapText, LINE_H } from './ui.js';
+import { desk, paper, rule, seal, header, stamp, list, notice, bar, dim, hints, drawText, textWidth, wrapText, LINE_H, GLYPH_H, ROW, BAR_H, TAG_H, HEADER_H } from './ui.js';
 import { SENSORS, TONES, LENSES, FILMS } from './tiers.js';
 import { LAST_DAY, shiftLine } from './days.js';
 import { REQUESTS, requestText, requestShort, lookFor, liveNeed, LEARNED_LABEL } from './requests.js';
@@ -31,9 +31,17 @@ const box = (b) => [Math.round(b[0] * W), Math.round(b[1] * H), Math.round(b[2] 
 function tag(scr, text, x, y, fg, bg) {
   const w = textWidth(text) + 4;
   x = Math.max(0, Math.min(W - w, x));
-  const ty = y - 10 < 12 ? y + 1 : y - 10;
-  scr.rect(x, ty, w, 10, bg);
+  const ty = y - TAG_H < 12 ? y + 1 : y - TAG_H;
+  scr.rect(x, ty, w, TAG_H, bg);
   drawText(scr, text, x + 2, ty + 2, fg);
+}
+
+// The readout under a print: its lines on an ink strip along the bottom (the first `shown`).
+function readout(scr, P, lines, shown = lines.length) {
+  if (!lines.length || !shown) return;
+  const pitch = GLYPH_H + 2, h = lines.length * pitch + 4;
+  scr.rect(0, H - h, W, h, P.ink);
+  lines.slice(0, shown).forEach((l, k) => drawText(scr, fitText(l, W - 8), 4, H - h + 3 + k * pitch, P.paper));
 }
 
 // Paper line with an ink shadow, so it reads on light and dark.
@@ -89,20 +97,20 @@ export class Title {
     if (g.camera.ready) g.renderLive(1, SENSORS[0], TONES[0]); else g.noSignal();
     dim(scr, P);
     seal(scr, W / 2, 26, 17, P.ink, P.paper);
-    const word = t('title.word'), scale = 4, tw = textWidth(word, scale), x0 = (W - tw) / 2;
+    const word = t('title.word'), scale = 4, tw = textWidth(word, scale, 'stamp'), x0 = (W - tw) / 2;
     scr.rect(x0 - 6, 48, tw + 12, 36, P.paper);
-    drawText(scr, word, x0, 52, P.ink, { scale });
+    drawText(scr, word, x0, 52, P.ink, { scale, font: 'stamp' });
     // The title starts redacted; the bars lift one letter at a time.
     let cx = x0;
     for (let k = 0; k < word.length; k++) {
-      const w = textWidth(word[k], scale);
+      const w = textWidth(word[k], scale, 'stamp');
       if (this.t < 0.35 + k * 0.11) scr.rect(cx - 1, 50, w + 2, 32, P.ink);
       cx += w + scale;
     }
     drawText(scr, t('title.subtitle'), W / 2, 89, P.paper, { align: 'center', bg: P.ink, pad: 2 });
-    const mw = 150, mh = this.items.length * 12 + 10, mx = (W - mw) / 2, my = 112;
+    const mw = 150, mh = this.items.length * ROW + 10, mx = (W - mw) / 2, my = 112;
     paper(scr, mx, my, mw, mh, P);
-    list(scr, this.items, this.sel, mx + 2, my + 7, mw - 4, P, 12);
+    list(scr, this.items, this.sel, mx + 2, my + 7, mw - 4, P, ROW);
     const cam = g.camera.state;
     const status = cam === 'live' ? '' : cam === 'asking' ? t('title.camWaiting') : cam === 'off' ? t('title.camOff') : g.camera.error;
     if (status) drawText(scr, status, W / 2, 200, P.paper, { align: 'center', bg: P.ink });
@@ -131,6 +139,13 @@ export class NoCamera {
 }
 
 // =========================================================================== WORK ORDER
+// Where the work order's lines sit, shared with the controller (editor/) so its warnings match
+// the unit: the memo starts under the header; the film line has to end above ● ACCEPT ORDER.
+export const ORDER = { top: 10 + HEADER_H + 4, note: GLYPH_H + 6, row: GLYPH_H + 3, accept: 222 };
+export function orderFilmY(memoLines, hasNote, modLines, nRequests) {
+  return ORDER.top + memoLines * LINE_H + 3 + (hasNote ? ORDER.note : 0) + modLines * LINE_H + 7 + LINE_H + 2 + nRequests * ORDER.row + 7;
+}
+export const orderSpare = (filmY) => ORDER.accept - 2 - GLYPH_H - filmY;
 export class Order {
   constructor(g) { this.g = g; this.t = 0; }
   enter(arg) { this.t = 0; this.view = arg === 'view'; this.g.installModules(); }
@@ -156,12 +171,12 @@ export class Order {
     paper(scr, 10, 6, 300, 228, P);
     const full = shiftLine(d, 'memo'), note = shiftLine(d, 'issueNote');
     header(scr, 16, 10, 288, t('order.title', { SHIFT: d.n, SHIFTS: LAST_DAY, NAME: shiftLine(d, 'code') }), P);
-    let y = 36;
+    let y = ORDER.top;
     const memo = full.slice(0, this.chars());
     for (const l of wrapText(memo, 284)) { drawText(scr, l, 18, y, P.ink); y += LINE_H; }
-    y = Math.max(y, 36 + wrapText(full, 284).length * LINE_H) + 3;
+    y = Math.max(y, ORDER.top + wrapText(full, 284).length * LINE_H) + 3;
     const show = this.view || this.t > this.memoTime();
-    if (show && note) { drawText(scr, '▸ ' + note, 18, y, P.paper, { bg: P.ink, pad: 2 }); y += 13; }
+    if (show && note) { drawText(scr, '▸ ' + note, 18, y, P.paper, { bg: P.ink, pad: 2 }); y += ORDER.note; }
     if (show) {
       const mods = d.modules.map((id) => {
         const s = g.modules.st[id];
@@ -169,18 +184,18 @@ export class Order {
       });
       for (const l of wrapText(t('order.modules', { LIST: mods.join(' · ') }), 284)) { drawText(scr, l, 18, y, P.ink); y += LINE_H; }
       y += 2; rule(scr, 16, 304, y, P); y += 5;
-      drawText(scr, t('order.requests', { QUOTA: o.quota, N: o.requests.length }), 18, y, P.ink); y += 12;
+      drawText(scr, t('order.requests', { QUOTA: o.quota, N: o.requests.length }), 18, y, P.ink); y += LINE_H + 2;
       for (const r of o.requests) {
         const def = REQUESTS[r.key];
         drawText(scr, r.done ? '■' : r.withdrawn ? '×' : '□', 20, y, P.ink);
         const tw = drawText(scr, fitText(requestText(r), 200), 30, y, r.withdrawn ? P.mid : P.ink);
-        if (r.withdrawn) scr.hline(29, 30 + tw, y + 3, P.mid);
+        if (r.withdrawn) scr.hline(29, 30 + tw, y + 4, P.mid);
         drawText(scr, r.done ? t('order.filed', { MERIT: r.merit }) : r.withdrawn ? t('order.withdrawn') : def && def.merit ? String(def.merit) : '—', 300, y, P.ink, { align: 'right' });
-        y += 11;
+        y += ORDER.row;
       }
       y += 2; rule(scr, 16, 304, y, P); y += 5;
       drawText(scr, t('order.film', { FILM: o.film, MERIT: g.save.merit }), 18, y, P.ink);
-      if (blink(g.t, 1.5)) drawText(scr, this.view ? t('order.back') : t('order.accept'), 18, 222, P.ink);
+      if (blink(g.t, 1.5)) drawText(scr, this.view ? t('order.back') : t('order.accept'), 18, ORDER.accept, P.ink);
     }
     if (show && !this.view) stamp(scr, [[t('order.stamp'), 2]], 266, 216, P.stamp, { angle: -0.14, seed: d.n, pad: 3, reveal: Math.min(1, (this.t - this.memoTime()) * 5) });
   }
@@ -322,23 +337,23 @@ export class Viewfinder {
     const text = t('field.film', { N: String(film).padStart(2, '0'), MAX: String(max).padStart(2, '0') }), w = textWidth(text);
     const flash = this.filmFlash > 0 && Math.floor(this.filmFlash * 6) % 2 === 0;
     if (alone && !flash) return w;
-    scr.rect(1, H - 11, w + 6, 11, flash ? (this.filmRed ? P.stamp : P.paper) : P.ink);
-    drawText(scr, text, 4, H - 9, flash ? (this.filmRed ? P.paper : P.ink) : film <= 2 && blink(g.t, 3) ? P.stamp : P.paper);
+    scr.rect(1, H - BAR_H, w + 6, BAR_H, flash ? (this.filmRed ? P.stamp : P.paper) : P.ink);
+    drawText(scr, text, 4, H - BAR_H + 2, flash ? (this.filmRed ? P.paper : P.ink) : film <= 2 && blink(g.t, 3) ? P.stamp : P.paper);
     return w;
   }
   hud() {
     const g = this.g, scr = g.scr, P = g.P;
-    scr.rect(0, H - 11, W, 11, P.ink);
+    scr.rect(0, H - BAR_H, W, BAR_H, P.ink);
     const fw = this.filmBox();
-    drawText(scr, t('field.merit', { MERIT: g.save.merit }), 4 + fw + 10, H - 9, P.paper);
+    drawText(scr, t('field.merit', { MERIT: g.save.merit }), 4 + fw + 10, H - BAR_H + 2, P.paper);
     let x = W - 4;
     const mods = g.enabledModules();
     for (let k = mods.length - 1; k >= 0; k--) {
       const s = g.modules.st[mods[k]], code = MODULES[mods[k]].code;
       const txt = s.state === 'loading' ? `${code}${Math.round(s.progress * 100)}%` : s.state === 'error' ? `${code}!` : code;
-      x -= drawText(scr, txt, x, H - 9, s.state === 'ready' ? P.paper : P.mid, { align: 'right' }) + 4;
+      x -= drawText(scr, txt, x, H - BAR_H + 2, s.state === 'ready' ? P.paper : P.mid, { align: 'right' }) + 4;
     }
-    if (this.zoom > 1) drawText(scr, `${this.zoom}×`, x - 2, H - 9, P.paper, { align: 'right' });
+    if (this.zoom > 1) drawText(scr, `${this.zoom}×`, x - 2, H - BAR_H + 2, P.paper, { align: 'right' });
     if (!this.bubble && g.track.faces.length && blink(g.t, 1.2)) scr.disc(W - 6, 6, 2, P.stamp);
   }
   // What the live check found, drawn thin in the Office's red: the shape outline or the
@@ -365,17 +380,18 @@ export class Viewfinder {
     const head = met ? t('field.quotaMet', { FILED: filed }) : t('field.toFile', { LEFT: o.quota - filed, FILED: filed, QUOTA: o.quota });
     const labels = rs.map((r) => fitText(requestShort(r), 170));
     const w = Math.max(textWidth(head) + 9, ...labels.map((l) => textWidth(l) + 19));
-    const x = 2, y = 2, h = 14 + rs.length * 9;
+    const pitch = GLYPH_H + 2, top = GLYPH_H + 8; // rows 1 px apart; the head, a dotted rule, then the rows
+    const x = 2, y = 2, h = top + rs.length * pitch;
     scr.rect(x, y, w, h, P.ink);
     drawText(scr, head, x + 4, y + 3, met ? P.stamp : P.paper);
-    for (let k = x + 3; k < x + w - 3; k += 2) scr.pset(k, y + 11, P.mid);
+    for (let k = x + 3; k < x + w - 3; k += 2) scr.pset(k, y + GLYPH_H + 5, P.mid);
     rs.forEach((r, k) => {
-      const ry = y + 14 + k * 9, shut = r.done || r.withdrawn, on = !shut && k === this.focus;
-      if (on) scr.rect(x + 1, ry - 1, w - 2, 9, P.paper);
+      const ry = y + top + k * pitch, shut = r.done || r.withdrawn, on = !shut && k === this.focus;
+      if (on) scr.rect(x + 1, ry - 1, w - 2, pitch, P.paper);
       const fg = on ? P.ink : shut ? P.mid : P.paper;
       drawText(scr, r.done ? '✓' : r.withdrawn ? '×' : on ? '▸' : '□', x + 4, ry, fg);
       const tw = drawText(scr, labels[k], x + 14, ry, fg);
-      if (shut) scr.hline(x + 13, x + 14 + tw, ry + 3, P.mid);
+      if (shut) scr.hline(x + 13, x + 14 + tw, ry + 4, P.mid);
     });
     const sel = this.selected(), lv = this.live;
     if (sel && lv && lv.key === sel.key) {
@@ -387,15 +403,15 @@ export class Viewfinder {
   zoomBar() {
     const g = this.g, scr = g.scr, P = g.P;
     const zs = ZOOMS.filter((z) => z <= g.maxZoom), k = Math.max(0, zs.indexOf(this.zoom));
-    const x0 = 124, x1 = 196, y = H - 22, at = (j) => Math.round(x0 + (j / (zs.length - 1)) * (x1 - x0));
-    scr.rect(x0 - 17, y - 6, x1 - x0 + 34, 13, P.ink);
-    drawText(scr, 'W', x0 - 13, y - 3, P.paper);
-    drawText(scr, 'T', x1 + 7, y - 3, P.paper);
+    const x0 = 124, x1 = 196, y = H - BAR_H - 11, at = (j) => Math.round(x0 + (j / (zs.length - 1)) * (x1 - x0));
+    scr.rect(x0 - 17, y - 7, x1 - x0 + 34, 15, P.ink);
+    drawText(scr, 'W', x0 - 13, y - 4, P.paper);
+    drawText(scr, 'T', x1 + 7, y - 4, P.paper);
     scr.hline(x0, x1, y, P.mid);
     zs.forEach((z, j) => scr.vline(at(j), y - 1, y + 1, P.paper));
     scr.hline(x0, at(k), y, P.paper);
     scr.rect(at(k) - 2, y - 3, 5, 7, P.paper);
-    drawText(scr, `${this.zoom}×`, W / 2, y - 16, P.paper, { align: 'center', bg: P.ink, pad: 2 });
+    drawText(scr, `${this.zoom}×`, W / 2, y - 20, P.paper, { align: 'center', bg: P.ink, pad: 2 });
   }
   // The Office pipes up from the top right corner: a speech bubble with its seal.
   drawBubble() {
@@ -406,7 +422,7 @@ export class Viewfinder {
       ? t('field.quotaBody', { FILED: g.filed(), N: o.requests.length, BONUS: Math.round(o.earned * 0.2) })
       : t('field.filmBody');
     const lines = wrapText(body, 172);
-    const w = 190, h = 31 + lines.length * LINE_H + 19;
+    const w = 190, h = lines.length * LINE_H + 54;
     const x = W - w - 5, y = 31, sx = W - 15, sy = 13;
     // Pop: the bubble grows out of the seal with a little overshoot.
     const k = Math.min(1, b.t / 0.16), e = 1 + 2.7 * (k - 1) ** 3 + 1.7 * (k - 1) ** 2;
@@ -425,15 +441,15 @@ export class Viewfinder {
       scr.pset(cx - half - 1, ty, P.ink); scr.pset(cx + half + 1, ty, P.ink);
     }
     drawText(scr, t('field.from'), x + 8, y + 5, P.ink);
-    drawText(scr, title, x + 8, y + 14, P.stamp, { scale: 1 });
-    scr.hline(x + 8, x + 8 + textWidth(title), y + 22, P.stamp);
-    lines.forEach((l, j) => drawText(scr, l, x + 8, y + 28 + j * LINE_H, P.ink));
-    const by = y + h - 15;
+    drawText(scr, title, x + 8, y + 16, P.stamp, { scale: 1 });
+    scr.hline(x + 8, x + 8 + textWidth(title), y + 26, P.stamp);
+    lines.forEach((l, j) => drawText(scr, l, x + 8, y + 31 + j * LINE_H, P.ink));
+    const by = y + h - 18;
     const labels = quota ? [t('field.endShift'), t('field.keepShooting')] : [t('field.endShift')];
     const bw = quota ? 83 : w - 16;
     labels.forEach((label, j) => {
       const bx = x + 8 + j * (bw + 8);
-      if (b.sel === j) scr.rect(bx, by - 3, bw, 13, P.ink); else scr.frame(bx, by - 3, bw, 13, P.ink);
+      if (b.sel === j) scr.rect(bx, by - 3, bw, GLYPH_H + 6, P.ink); else scr.frame(bx, by - 3, bw, GLYPH_H + 6, P.ink);
       drawText(scr, label, bx + bw / 2, by, b.sel === j ? P.paper : P.ink, { align: 'center' });
     });
   }
@@ -443,7 +459,7 @@ export class Viewfinder {
 // YES files the photo, NO lets the Recorder take another.
 export function askBubble(scr, P, question, reveal, sel = 0) {
   const lines = wrapText(question, 172);
-  const w = 190, h = 12 + lines.length * LINE_H + 25;
+  const w = 190, h = lines.length * LINE_H + 32;
   const x = W - w - 5, y = 41, sx = W - 15, sy = 23; // below ● CONTINUE
   const k = Math.min(1, reveal), e = 1 + 2.7 * (k - 1) ** 3 + 1.7 * (k - 1) ** 2;
   seal(scr, sx, sy, 9, P.ink, P.paper);
@@ -455,17 +471,17 @@ export function askBubble(scr, P, question, reveal, sel = 0) {
     scr.pset(cx - half - 1, ty, P.ink); scr.pset(cx + half + 1, ty, P.ink);
   }
   lines.forEach((l, j) => drawText(scr, l, x + 8, y + 8 + j * LINE_H, P.ink));
-  const by = y + h - 15, bw = 83;
+  const by = y + h - 18, bw = 83;
   [t('ask.yes'), t('ask.no')].forEach((label, j) => {
     const bx = x + 8 + j * (bw + 8);
-    if (sel === j) scr.rect(bx, by - 3, bw, 13, P.ink); else scr.frame(bx, by - 3, bw, 13, P.ink);
+    if (sel === j) scr.rect(bx, by - 3, bw, GLYPH_H + 6, P.ink); else scr.frame(bx, by - 3, bw, GLYPH_H + 6, P.ink);
     drawText(scr, label, bx + bw / 2, by, sel === j ? P.paper : P.ink, { align: 'center' });
   });
 }
 
 // The develop screen's verdict stamps (and the controller's previews of them), half again as
 // big as the other stamps (zoom 1.5); long lines wrap so they stay on screen.
-const stampLines = (s, w) => wrapText(s, w).map((l) => [l, 1]);
+const stampLines = (s, w) => wrapText(s, w, 1, 'stamp').map((l) => [l, 1]);
 export function filedStamp(scr, P, text, merit, seed, reveal = 1) {
   stamp(scr, [[t('develop.filed'), 3], ...stampLines(text, 180), ...(merit ? [[t('develop.merit', { MERIT: merit }), 2]] : [])], 160, 66, P.stamp, { seed, reveal, angle: -0.07, zoom: 1.5 });
 }
@@ -566,13 +582,7 @@ export class Develop {
     if (!A) { if (blink(g.t, 3)) notice(scr, t('develop.analysing'), P, 110); return; }
     drawFound(scr, P, ph, A);
     drawMarks(scr, P, ph, A, this.marks().slice(0, this.marksShown), g);
-    // Readout.
-    const lines = (ph.lines || []).slice(0, this.linesShown);
-    if (lines.length) {
-      const h = ph.lines.length * LINE_H + 5;
-      scr.rect(0, H - h, W, h, P.ink);
-      lines.forEach((l, k) => drawText(scr, fitText(l, W - 8), 4, H - h + 3 + k * LINE_H, P.paper));
-    }
+    readout(scr, P, ph.lines || [], this.linesShown);
     if (this.stamped) {
       const v = ph.verdict, r = Math.min(1, (this.t - this.tShown) * 6);
       if (v && v.ok) filedStamp(scr, P, v.text, v.merit, ph.id, r);
@@ -581,7 +591,7 @@ export class Develop {
       if (blink(g.t, 1.5)) drawText(scr, t('develop.continue'), W - 4, 3, P.paper, { align: 'right', bg: P.ink });
       // Shift 5 with SHARE WITH THE INDEX on: where its 40x30 copy is.
       const st = v && v.ok ? g.index.statusOf(ph.id) : null;
-      if (st) drawText(scr, st.state === 'shared' ? t('develop.shared', { NO: indexNo(st.entry.id) }) : st.state === 'sending' ? t('develop.sending') : t('develop.queued'), W - 4, 14, P.paper, { align: 'right', bg: P.ink });
+      if (st) drawText(scr, st.state === 'shared' ? t('develop.shared', { NO: indexNo(st.entry.id) }) : st.state === 'sending' ? t('develop.sending') : t('develop.queued'), W - 4, GLYPH_H + 8, P.paper, { align: 'right', bg: P.ink });
     }
   }
 }
@@ -594,7 +604,7 @@ function drawFound(scr, P, ph, A) {
   (A.affect || []).slice(0, 3).forEach((f) => {
     const [x, y, w, h] = box(f.box);
     const top = Object.entries(f.read).sort((a, b) => b[1] - a[1])[0];
-    tag(scr, `${top[0]} ${Math.round(top[1] * 100)}%`, x, y + h + 11, P.paper, P.ink);
+    tag(scr, `${top[0]} ${Math.round(top[1] * 100)}%`, x, y + h + TAG_H + 1, P.paper, P.ink);
   });
 }
 
@@ -627,7 +637,7 @@ function drawMarks(scr, P, ph, A, marks, g) {
       tag(scr, m.label, x, y, P.paper, red);
     } else if (m.t === 'intent') {
       scr.frame(FOCUS.x0 * W, FOCUS.y0 * H, (FOCUS.x1 - FOCUS.x0) * W, (FOCUS.y1 - FOCUS.y0) * H, red);
-      tag(scr, fitText(`INTENT: ${m.text.toUpperCase()} ${Math.round(m.p * 100)}%`, 240), FOCUS.x0 * W, FOCUS.y1 * H + 11, P.paper, red);
+      tag(scr, fitText(`INTENT: ${m.text.toUpperCase()} ${Math.round(m.p * 100)}%`, 240), FOCUS.x0 * W, FOCUS.y1 * H + TAG_H + 1, P.paper, red);
     } else if (m.t === 'match') {
       const other = g.store.list.find((p) => p.id === m.photo);
       if (other) {
@@ -684,11 +694,11 @@ export class Menu {
   draw() {
     const g = this.g, scr = g.scr, P = g.P;
     scr.restore(); dim(scr, P);
-    const w = 200, h = this.items.length * 12 + 26, x = (W - w) / 2, y = (H - h) / 2;
+    const w = 200, h = this.items.length * ROW + 28, x = (W - w) / 2, y = (H - h) / 2;
     paper(scr, x, y, w, h, P);
     drawText(scr, t('menu.header', { SHIFT: g.day, NAME: shiftLine(g.dayDef, 'code') }), x + 8, y + 6, P.ink);
-    rule(scr, x + 4, x + w - 4, y + 16, P);
-    list(scr, this.items, this.sel, x + 2, y + 22, w - 4, P, 12);
+    rule(scr, x + 4, x + w - 4, y + GLYPH_H + 9, P);
+    list(scr, this.items, this.sel, x + 2, y + GLYPH_H + 15, w - 4, P, ROW);
   }
 }
 
@@ -706,14 +716,14 @@ export class Confirm {
     const g = this.g, scr = g.scr, P = g.P;
     scr.restore(); dim(scr, P);
     const lines = wrapText(this.a.text, 236);
-    const w = 260, h = lines.length * LINE_H + 40, x = (W - w) / 2, y = (H - h) / 2;
+    const w = 260, h = lines.length * LINE_H + 38, x = (W - w) / 2, y = (H - h) / 2;
     paper(scr, x, y, w, h, P);
     lines.forEach((l, k) => drawText(scr, l, x + 12, y + 10 + k * LINE_H, P.ink));
-    const by = y + h - 18;
+    const by = y + h - 20;
     [this.a.yes, this.a.no].forEach((label, k) => {
       const bx = x + (k === 0 ? 14 : w / 2 + 6), bw = w / 2 - 20;
-      if (this.sel === k) scr.rect(bx, by - 3, bw, 13, k === 0 && this.a.danger ? P.stamp : P.ink);
-      else scr.frame(bx, by - 3, bw, 13, P.ink);
+      if (this.sel === k) scr.rect(bx, by - 3, bw, GLYPH_H + 6, k === 0 && this.a.danger ? P.stamp : P.ink);
+      else scr.frame(bx, by - 3, bw, GLYPH_H + 6, P.ink);
       drawText(scr, label, bx + bw / 2, by, this.sel === k ? P.paper : P.ink, { align: 'center' });
     });
   }
@@ -756,19 +766,19 @@ export class Archive {
     desk(scr, P);
     drawText(scr, t('archive.title', { N: list.length, S: list.length === 1 ? '' : 'S' }), 8, 4, P.paper);
     if (!list.length) { notice(scr, t('archive.empty'), P, 100, true); }
-    const cols = 4, tw = 72, th = 54, gap = 6, x0 = (W - (cols * tw + (cols - 1) * gap)) / 2, y0 = 16;
+    const cols = 4, tw = 72, th = 54, gap = 6, x0 = (W - (cols * tw + (cols - 1) * gap)) / 2, y0 = GLYPH_H + 8;
     const rowOf = (k) => Math.floor(k / cols);
     const first = Math.max(0, rowOf(this.sel) - 2) * cols;
     for (let k = first; k < Math.min(list.length, first + 12); k++) {
       const p = list[k], c = k - first;
-      const x = x0 + (c % cols) * (tw + gap), y = y0 + Math.floor(c / cols) * (th + 13);
+      const x = x0 + (c % cols) * (tw + gap), y = y0 + Math.floor(c / cols) * (th + GLYPH_H + 5);
       scr.blitTo(p.px, p.w, p.h, x, y, tw, th);
       if (k === this.sel) { scr.frame(x - 2, y - 2, tw + 4, th + 4, P.paper); scr.frame(x - 3, y - 3, tw + 6, th + 6, P.paper); }
       drawText(scr, pad3(p.id), x, y + th + 3, P.paper);
       const v = p.verdict;
       if (v) drawText(scr, v.ok ? t('archive.filed') : '—', x + tw, y + th + 3, v.ok ? P.stamp : P.mid, { align: 'right' });
     }
-    hints(scr, t('archive.hints'), P, H - 10, P.paper);
+    hints(scr, t('archive.hints'), P, H - 11, P.paper);
   }
 }
 
@@ -779,10 +789,7 @@ function drawPhoto(g, p, foot) {
   const f = p.found || {};
   (f.objects || []).forEach((o) => { const [x, y, w, h] = box(o.box); shadowRect(scr, x, y, w, h, P, true); tag(scr, o.label.toUpperCase(), x, y, P.ink, P.paper); });
   (f.faces || []).forEach((o) => { const [x, y, w, h] = box(o.box); shadowBrackets(scr, x, y, w, h, P, 6); });
-  const lines = p.lines || [];
-  const h = lines.length * LINE_H + 5;
-  scr.rect(0, H - h, W, h, P.ink);
-  lines.forEach((l, k) => drawText(scr, fitText(l, W - 8), 4, H - h + 3 + k * LINE_H, P.paper));
+  readout(scr, P, p.lines || []);
   const v = p.verdict;
   if (v && v.ok) stamp(scr, [[t('develop.filed'), 2], [fitText(v.text, 200), 1]], 250, 40, P.stamp, { seed: p.id, angle: 0.1 });
   drawText(scr, foot, 4, 3, P.paper, { bg: P.ink });
@@ -804,12 +811,12 @@ export class Report {
     desk(scr, P);
     paper(scr, 10, 6, 300, 228, P);
     header(scr, 16, 10, 288, t('report.title', { SHIFT: d.n, NAME: shiftLine(d, 'code') }), P, t('global.recorderLine'));
-    let y = 38;
+    let y = 10 + HEADER_H + 7;
     for (const r of o.requests) {
       drawText(scr, r.done ? '✓' : '×', 20, y, r.done ? P.ink : P.mid);
       drawText(scr, fitText(requestText(r), 200), 30, y, r.done ? P.ink : P.mid);
       drawText(scr, r.done ? `+${r.merit}` : r.withdrawn ? t('order.withdrawn') : '—', 300, y, P.ink, { align: 'right' });
-      y += 11;
+      y += GLYPH_H + 3;
     }
     y += 2; rule(scr, 16, 304, y, P); y += 6;
     const met = g.filed() >= o.quota;
@@ -821,7 +828,7 @@ export class Report {
       met ? [t('report.bonus'), `+${o.bonus}`] : [t('report.citation'), `−${o.citation}`],
       [t('report.onHand'), `${g.save.merit}`],
     ];
-    for (const [a, b] of rows) { drawText(scr, a, 20, y, P.ink); drawText(scr, b, 300, y, P.ink, { align: 'right' }); y += 11; }
+    for (const [a, b] of rows) { drawText(scr, a, 20, y, P.ink); drawText(scr, b, 300, y, P.ink, { align: 'right' }); y += GLYPH_H + 3; }
     if (this.stamped) stamp(scr, met ? [[t('report.approved'), 2]] : [[t('report.cited'), 2], [t('report.citedWhy'), 1]], 236, g.withdrawn() ? 206 : 196, P.stamp, { seed: 40 + d.n, angle: -0.16, reveal: Math.min(1, (this.t - 0.9) * 6) });
     if (this.t > 0.9 && blink(g.t, 1.5)) drawText(scr, t('report.next'), 20, 222, P.ink);
   }
@@ -854,29 +861,30 @@ export class Shop {
     desk(scr, P);
     paper(scr, 6, 6, 308, 228, P);
     header(scr, 12, 10, 296, t('shop.title'), P, t('shop.merit', { MERIT: g.save.merit }));
-    let y = 38;
+    let y = 10 + HEADER_H + 7;
+    const two = GLYPH_H + 3; // the second line of a row
     rows.forEach((r, k) => {
       const on = k === this.sel;
       if (r.begin) {
         const label = g.day >= LAST_DAY ? t('shop.done') : t('shop.begin', { NEXT: g.day + 1 });
         y += 4;
-        if (on) scr.rect(12, y - 3, 164, 13, P.ink);
+        if (on) scr.rect(12, y - 3, 164, GLYPH_H + 6, P.ink);
         drawText(scr, label, 18, y, on ? P.paper : P.ink);
         return;
       }
       const tiers = g.trackDef(r.track), cur = g.tier(r.track), next = cur + 1;
-      if (on) scr.rect(12, y - 3, 164, 23, P.ink);
+      if (on) scr.rect(12, y - 3, 164, two + GLYPH_H + 6, P.ink);
       const fg = on ? P.paper : P.ink;
       if (next >= tiers.length) {
         drawText(scr, tiers[cur].name, 18, y, fg); drawText(scr, t('shop.max'), 172, y, fg, { align: 'right' });
-        drawText(scr, tiers[cur].spec || '', 18, y + 10, on ? P.paper : P.mid);
+        drawText(scr, tiers[cur].spec || '', 18, y + two, on ? P.paper : P.mid);
       } else {
         drawText(scr, tiers[next].name, 18, y, fg);
         drawText(scr, String(r.costs[next]), 172, y, fg, { align: 'right' });
-        drawText(scr, fitText(t('shop.now', { SPEC: tiers[next].spec, CURRENT: tiers[cur].spec || t('shop.off') }), 152), 18, y + 10, on ? P.paper : P.mid);
+        drawText(scr, fitText(t('shop.now', { SPEC: tiers[next].spec, CURRENT: tiers[cur].spec || t('shop.off') }), 152), 18, y + two, on ? P.paper : P.mid);
       }
       if (this.flash > 0 && this.flashRow === k) stamp(scr, [[t('shop.approved'), 1]], 140, y + 6, P.stamp, { seed: k + 3, angle: -0.2 });
-      y += 26;
+      y += two + GLYPH_H + 7;
     });
     // Live preview of the highlighted grade.
     const r = rows[this.sel];
@@ -965,9 +973,10 @@ export class Settings {
     desk(scr, P);
     paper(scr, 20, 8, 280, 224, P);
     header(scr, 26, 12, 268, t('settings.title'), P);
-    list(scr, items, this.sel, 24, 42, 272, P, items.length > 12 ? 12 : 13); // 13 rows still clear the hints
-    if (items[this.sel].id === 'share') hints(scr, t('settings.shareHint'), P, 203, P.stamp);
-    hints(scr, t('settings.hints'), P, 218);
+    // Every row on screen (13 with the DEV rows), a line apart, and the hints clear under them.
+    list(scr, items, this.sel, 24, 40, 272, P, LINE_H, 13);
+    if (items[this.sel].id === 'share') hints(scr, t('settings.shareHint'), P, 201, P.stamp);
+    hints(scr, t('settings.hints'), P, 217);
     for (const x of g.toasts) notice(scr, x.text, P, 104);
   }
 }
@@ -976,7 +985,7 @@ export class Settings {
 // What Recorders have filed on shift 5, pooled from every unit that shares (shared-index.js,
 // server/). Three levels: every label with its newest prints, one label's contact sheet, one
 // print. Each print is the 40x30 two-tone copy its unit sent, drawn in this unit's palette.
-const IX = { rows: 6, rowH: 35, y0: 16, strip: 5, px0: 104, pitch: 43, cols: 7, sheetRows: 6, sx0: 11, sy0: 16, spx: 43, spy: 34 };
+const IX = { rows: 6, rowH: 35, y0: 17, strip: 5, px0: 104, pitch: 43, cols: 7, sheetRows: 6, sx0: 11, sy0: 17, spx: 43, spy: 34 };
 export class IndexScreen {
   constructor(g) { this.g = g; this.level = 0; this.row = 0; this.top = 0; this.cur = 0; this.scroll = 0; this.from = 'menu'; }
   enter(arg) {
@@ -1042,18 +1051,18 @@ export class IndexScreen {
   }
   drawLabels(ls) {
     const g = this.g, scr = g.scr, P = g.P, ix = g.index;
-    drawText(scr, t('index.title'), 6, 4, P.paper);
-    if (ix.data) drawText(scr, t('index.total', { N: ix.data.total, S: ix.data.total === 1 ? '' : 'S' }), W - 6, 4, P.mid, { align: 'right' });
+    drawText(scr, t('index.title'), 6, 3, P.paper);
+    if (ix.data) drawText(scr, t('index.total', { N: ix.data.total, S: ix.data.total === 1 ? '' : 'S' }), W - 6, 3, P.mid, { align: 'right' });
     if (!ls.length) {
       const msg = !ix.connected ? t('index.notConnected') : ix.loading ? (blink(g.t, 2) ? t('index.contacting') : '') : t('index.noAnswer');
       if (msg) notice(scr, msg, P, 100, true);
-      drawText(scr, t('index.back'), 6, H - 10, P.paper);
+      drawText(scr, t('index.back'), 6, H - 11, P.paper);
       return;
     }
     for (let k = this.top; k < Math.min(ls.length, this.top + IX.rows); k++) {
       const lb = ls[k], y = IX.y0 + (k - this.top) * IX.rowH, on = k === this.row;
       if (on) scr.rect(2, y - 2, W - 4, IX.rowH - 1, P.paper);
-      drawText(scr, LEARNED_LABEL[lb.label], 8, y + 6, on ? P.ink : P.paper);
+      drawText(scr, LEARNED_LABEL[lb.label], 8, y + 4, on ? P.ink : P.paper);
       drawText(scr, lb.n ? t('index.filedN', { N: lb.n }) : t('index.none'), 8, y + 17, P.mid);
       for (let j = 0; j < IX.strip; j++) {
         const x = IX.px0 + j * IX.pitch, e = lb.entries[j];
@@ -1061,13 +1070,13 @@ export class IndexScreen {
         else scr.dots(x, y, PRINT_W, PRINT_H, on ? P.mid : P.dark);
       }
     }
-    drawText(scr, t('index.hints'), 6, H - 10, P.paper);
-    drawText(scr, `${this.row + 1}/${ls.length} · ${g.save.settings.share ? t('index.sharingOn') : t('index.sharingOff')}`, W - 6, H - 10, P.mid, { align: 'right' });
+    drawText(scr, t('index.hints'), 6, H - 11, P.paper);
+    drawText(scr, `${this.row + 1}/${ls.length} · ${g.save.settings.share ? t('index.sharingOn') : t('index.sharingOff')}`, W - 6, H - 11, P.mid, { align: 'right' });
   }
   drawSheet(l) {
     const g = this.g, scr = g.scr, P = g.P;
-    drawText(scr, fitText(heading(l.label), 236), 6, 4, P.paper);
-    drawText(scr, t('index.filedN', { N: l.n }), W - 6, 4, P.mid, { align: 'right' });
+    drawText(scr, fitText(heading(l.label), 236), 6, 3, P.paper);
+    drawText(scr, t('index.filedN', { N: l.n }), W - 6, 3, P.mid, { align: 'right' });
     const first = this.scroll * IX.cols;
     for (let k = first; k < Math.min(l.entries.length, first + IX.cols * IX.sheetRows); k++) {
       const c = k - first, e = l.entries[k];
@@ -1077,16 +1086,16 @@ export class IndexScreen {
       else scr.frame(x - 1, y - 1, PRINT_W + 2, PRINT_H + 2, P.mid);
       if (g.index.mine(e.id)) scr.rect(x + PRINT_W - 5, y + 2, 3, 3, P.stamp); // this unit sent it
     }
-    drawText(scr, t('index.sheetHints'), 6, H - 10, P.paper);
-    drawText(scr, l.fetching ? t('index.loading') : `${this.cur + 1}/${l.n}`, W - 6, H - 10, P.mid, { align: 'right' });
+    drawText(scr, t('index.sheetHints'), 6, H - 11, P.paper);
+    drawText(scr, l.fetching ? t('index.loading') : `${this.cur + 1}/${l.n}`, W - 6, H - 11, P.mid, { align: 'right' });
   }
   drawPrint(l, e) {
     const g = this.g, scr = g.scr, P = g.P, word = LEARNED_LABEL[l.label];
     scr.blit(this.colors(e), PRINT_W, PRINT_H, 0, 0, W / PRINT_W);
-    stamp(scr, [[t('index.filedAs'), 1], [word, 2]], Math.min(236, W - textWidth(word, 2) / 2 - 16), 46, P.stamp, { seed: e.id, angle: -0.08 });
+    stamp(scr, [[t('index.filedAs'), 1], [word, 2]], Math.min(236, W - textWidth(word, 2, 'stamp') / 2 - 16), 46, P.stamp, { seed: e.id, angle: -0.08 });
     drawText(scr, t('index.printNo', { NO: indexNo(e.id), DATE: dayText(e.day) }), 4, 3, P.paper, { bg: P.ink });
-    drawText(scr, t('index.browse', { I: this.cur + 1, N: l.n }), 4, H - 10, P.paper, { bg: P.ink });
-    if (g.index.mine(e.id)) drawText(scr, t('index.yours'), W - 4, H - 10, P.paper, { align: 'right', bg: P.stamp });
+    drawText(scr, t('index.browse', { I: this.cur + 1, N: l.n }), 4, H - GLYPH_H - 3, P.paper, { bg: P.ink });
+    if (g.index.mine(e.id)) drawText(scr, t('index.yours'), W - 4, H - GLYPH_H - 3, P.paper, { align: 'right', bg: P.stamp });
   }
 }
 
@@ -1106,6 +1115,7 @@ function withdrawConfirm(g, entry, back) {
 // =========================================================================== LAB
 // The feasibility bench: every module live on the camera, with timings.
 const LAB_PAGES = ['SUMMARY', 'INVENTORY', 'CENSUS', 'SENTIMENT', 'INTENT', 'CHROMA + FORM'];
+const LAB_Y = BAR_H + 3, LAB_ROW = GLYPH_H + 2; // panels start under the header bar; rows 2 px apart
 export class Lab {
   constructor(g) { this.g = g; this.page = 0; this.ms = {}; this.res = {}; this.bench = null; this.busy = false; this.clipBusy = false; }
   enter(from) {
@@ -1181,28 +1191,28 @@ export class Lab {
       const f = fs[0];
       if (f) {
         const rows = [['JOY', f.read.JOY], ['SURPRISE', f.read.SURPRISE], ['DISTRESS', f.read.DISTRESS], ['FATIGUE', f.read.FATIGUE], ['EYES SHUT', f.eyesClosed], ['JAW OPEN', f.jaw]];
-        scr.rect(4, 14, 112, rows.length * 10 + 14, ink);
-        rows.forEach(([k, v], j) => { drawText(scr, k, 8, 17 + j * 10, pap); bar(scr, 66, 18 + j * 10, 46, v, P, ink, pap); });
-        drawText(scr, `YAW ${f.yawDeg}°`, 8, 17 + rows.length * 10, pap);
+        scr.rect(4, LAB_Y, 112, (rows.length + 1) * LAB_ROW + 5, ink);
+        rows.forEach(([k, v], j) => { drawText(scr, k, 8, LAB_Y + 3 + j * LAB_ROW, pap); bar(scr, 66, LAB_Y + 5 + j * LAB_ROW, 46, v, P, ink, pap); });
+        drawText(scr, `YAW ${f.yawDeg}°`, 8, LAB_Y + 3 + rows.length * LAB_ROW, pap);
       }
     }
     if (page === 'INTENT' && (this.res.labels || this.res.profile)) {
       const rows = (this.res.labels || []).map((l) => [l.label.toUpperCase(), l.p]).concat([['-- PROFILE --', null]], (this.res.profile || []).map((p) => [p.name, p.p]));
-      scr.rect(4, 14, 150, rows.length * 10 + 6, ink);
-      rows.forEach(([k, v], j) => { drawText(scr, fitText(k, 100), 8, 17 + j * 10, pap); if (v !== null) drawText(scr, `${Math.round(v * 100)}%`, 150, 17 + j * 10, pap, { align: 'right' }); });
+      scr.rect(4, LAB_Y, 150, rows.length * LAB_ROW + 5, ink);
+      rows.forEach(([k, v], j) => { drawText(scr, fitText(k, 100), 8, LAB_Y + 3 + j * LAB_ROW, pap); if (v !== null) drawText(scr, `${Math.round(v * 100)}%`, 150, LAB_Y + 3 + j * LAB_ROW, pap, { align: 'right' }); });
     }
     if (page === 'CHROMA + FORM' && this.res.cv) {
       const cv = this.res.cv;
       cv.shapes.forEach((s) => { scr.poly(s.hull.map(([x, y]) => [Math.round(x * W), Math.round(y * H)]), P.stamp); const [x, y] = box(s.box); tag(scr, `${s.kind.toUpperCase()} ${s.score.toFixed(2).slice(1)}`, x, y, pap, P.stamp); });
       const cs = Object.entries(cv.color.frac).sort((a, b) => b[1] - a[1]).slice(0, 5);
-      scr.rect(4, 14, 112, 72, ink);
-      cs.forEach(([k, v], j) => { drawText(scr, k.toUpperCase(), 8, 17 + j * 10, pap); bar(scr, 60, 18 + j * 10, 52, v, P, ink, pap); });
-      drawText(scr, `SYMMETRY ${Math.max(0, cv.sym.score).toFixed(2)}`, 8, 67, pap);
-      drawText(scr, `BLANK ${cv.blank.score.toFixed(2)} LIGHT ${cv.light.ok ? 'Y' : 'N'}`, 8, 77, pap);
+      scr.rect(4, LAB_Y, 112, 7 * LAB_ROW + 5, ink);
+      cs.forEach(([k, v], j) => { drawText(scr, k.toUpperCase(), 8, LAB_Y + 3 + j * LAB_ROW, pap); bar(scr, 60, LAB_Y + 5 + j * LAB_ROW, 52, v, P, ink, pap); });
+      drawText(scr, `SYMMETRY ${Math.max(0, cv.sym.score).toFixed(2)}`, 8, LAB_Y + 3 + 5 * LAB_ROW, pap);
+      drawText(scr, `BLANK ${cv.blank.score.toFixed(2)} LIGHT ${cv.light.ok ? 'Y' : 'N'}`, 8, LAB_Y + 3 + 6 * LAB_ROW, pap);
     }
     if (page === 'SUMMARY') this.summary();
     // Header and footer.
-    scr.rect(0, 0, W, 11, ink);
+    scr.rect(0, 0, W, BAR_H, ink);
     drawText(scr, `LAB ◂ ${page} ▸`, 4, 2, pap);
     const key = { INVENTORY: 'objects', CENSUS: 'faces', SENTIMENT: 'affect', INTENT: 'intent', 'CHROMA + FORM': 'cv' }[page];
     if (key) {
@@ -1210,14 +1220,14 @@ export class Lab {
       const txt = st && st.state !== 'ready' ? (st.state === 'loading' ? `LOADING ${Math.round(st.progress * 100)}%` : st.state.toUpperCase()) : this.ms[key] !== undefined ? `${this.ms[key].toFixed(1)} MS${g.modules.mp.delegate[key] ? ' ' + g.modules.mp.delegate[key] : ''}` : '';
       drawText(scr, txt, W - 4, 2, pap, { align: 'right' });
     }
-    scr.rect(0, H - 11, W, 11, ink);
-    drawText(scr, `▴▾ ${g.sensor.spec} · ● ${g.tone.name} · SHUTTER: BENCH`, 4, H - 9, pap);
+    scr.rect(0, H - BAR_H, W, BAR_H, ink);
+    drawText(scr, `▴▾ ${g.sensor.spec} · ● ${g.tone.name} · SHUTTER: BENCH`, 4, H - BAR_H + 2, pap);
   }
   summary() {
     const g = this.g, scr = g.scr, P = g.P, ink = P.ink, pap = P.paper;
-    scr.rect(4, 14, 312, 210, ink);
-    let y = 18;
-    const line = (t, c = pap) => { drawText(scr, fitText(t, 304), 8, y, c); y += 10; };
+    scr.rect(4, LAB_Y, 312, H - BAR_H - LAB_Y - 3, ink);
+    let y = LAB_Y + 3;
+    const line = (t, c = pap) => { drawText(scr, fitText(t, 304), 8, y, c); y += LAB_ROW; };
     const v = g.camera.video;
     line(`SCREEN ${innerWidth}×${innerHeight} @${devicePixelRatio}X · CAMERA ${g.camera.width || 0}×${g.camera.height || 0}`);
     line(`PICTURE ${g.perf.render.toFixed(1)} MS/FRAME · ${g.perf.fps.toFixed(0)} FPS · ${g.sensor.spec} ${g.tone.name}`);
@@ -1228,7 +1238,7 @@ export class Lab {
       const state = s.state === 'loading' ? `${Math.round(s.progress * 100)}%` : s.state === 'error' ? 'FAULT' : s.state.toUpperCase();
       const cols = [M.name, M.mb ? `${M.mb}MB` : '—', state, s.ms ? `${(s.ms / 1000).toFixed(1)}S` : '—', run !== undefined ? `${run.toFixed(0)}MS` : '—'];
       [8, 86, 136, 196, 240].forEach((x, k) => drawText(scr, cols[k], x, y, pap));
-      y += 10;
+      y += LAB_ROW;
       if (s.state === 'error') line('  ' + s.error.toUpperCase(), P.stamp);
     }
     line(`RUNTIMES (ONCE): MEDIAPIPE ${RUNTIME_MB.mediapipe}MB · ONNX ${RUNTIME_MB.ort}MB`, P.mid);
@@ -1298,7 +1308,7 @@ export class Ending {
         const d = Math.hypot(x - 230, y - 70) / 300 + ((x * 7 + y * 13) % 17) / 60;
         if (d < k * 1.4) scr.pset(x, y, P.paper);
       }
-      if (this.t > 2.4) drawText(scr, t('develop.continue'), W - 4, H - 10, P.ink, { align: 'right' });
+      if (this.t > 2.4) drawText(scr, t('develop.continue'), W - 4, H - 11, P.ink, { align: 'right' });
       return;
     }
     if (this.step === 1 || this.step === 2) {
@@ -1307,7 +1317,7 @@ export class Ending {
       return;
     }
     scr.clear(P.paper);
-    drawText(scr, t('title.word'), W / 2, 90, P.ink, { scale: 3, align: 'center' });
+    drawText(scr, t('title.word'), W / 2, 90, P.ink, { scale: 3, align: 'center', font: 'stamp' });
     drawText(scr, t('ending.noFile'), W / 2, 124, P.ink, { align: 'center' });
     if (this.t > 1.5) drawText(scr, t('ending.end'), W / 2, 220, P.ink, { align: 'center' });
   }
@@ -1316,7 +1326,7 @@ export class Ending {
     desk(scr, P);
     paper(scr, 14, 10, 292, 220, P);
     header(scr, 20, 14, 280, title, P, t('global.recorderLine'));
-    let y = 44;
+    let y = 14 + HEADER_H + 8;
     for (const l of lines) { for (const w of wrapText(l, 272)) { drawText(scr, w, 24, y, P.ink); y += LINE_H; } if (!l) y += 3; }
     if (this.t > 1 && blink(g.t, 1.5)) drawText(scr, t('develop.continue'), 296, 218, P.ink, { align: 'right' });
   }
@@ -1327,10 +1337,10 @@ export class Ending {
     const n = Math.max(1, ps.length), cols = n > 30 ? 8 : n > 12 ? 6 : 4, tw = Math.floor((W - 8) / cols) - 2, th = Math.floor((tw * 3) / 4);
     const shown = Math.min(ps.length, Math.floor(this.t * 8));
     for (let k = 0; k < shown; k++) {
-      const p = ps[k], x = 4 + (k % cols) * (tw + 2), y = 14 + Math.floor(k / cols) * (th + 2);
-      if (y + th > H - 12) break;
+      const p = ps[k], x = 4 + (k % cols) * (tw + 2), y = GLYPH_H + 6 + Math.floor(k / cols) * (th + 2);
+      if (y + th > H - GLYPH_H - 5) break;
       scr.blitTo(p.px, p.w, p.h, x, y, tw, th);
     }
-    if (this.t > 1) drawText(scr, t('develop.continue'), W - 4, H - 10, P.paper, { align: 'right' });
+    if (this.t > 1) drawText(scr, t('develop.continue'), W - 4, H - 11, P.paper, { align: 'right' });
   }
 }

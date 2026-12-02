@@ -26,7 +26,7 @@ async function shoot(name, viewport, dpr, framed) {
     g.jumpTo(2); g.save.phase = 'field';
     const o = g.order;
     for (const k of [0, 2]) { o.requests[k].done = true; o.requests[k].merit = 15; }
-    o.film = 9; o.shots = 3;
+    o.film = 3; o.shots = 3; // FILM 03/06
     g.go('field');
     g.screens.field.focus = 1;
   });

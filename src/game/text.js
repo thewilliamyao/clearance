@@ -6,7 +6,8 @@
 // every line. Each line says where it shows (`where`), the box it has to fit in screen pixels
 // (`fit`: w wide, at most `lines` lines when it wraps, one line otherwise; `scale` for big
 // type), sample values for its placeholders (`vars`, for the controller's previews), and the
-// shift it belongs to when it only shows on one (`shift`).
+// shift it belongs to when it only shows on one (`shift`). `font: 'stamp'` marks the lines
+// printed in the rubber stamps' face (and the logo), which kept the first 5x7 type on Dec 2.
 
 const L = (text, where, fit, vars = {}, more = {}) => ({ text, where, fit, vars, ...more });
 const MENU_W = 132; // the title menu is the narrowest list a menu item appears in
@@ -19,7 +20,7 @@ export const GROUPS = [
     recorderLine: L('RECORDER {RECORDER}', 'Top right of the shift report and the endings, and the second line of the final FILED stamp.', { w: 120 }),
   } },
   { id: 'title', name: 'Title', lines: {
-    word: L('CLEARANCE', 'The game\'s name, big, under the seal. Also on the last screen of the open-back ending.', { w: 300, scale: 4 }),
+    word: L('CLEARANCE', 'The game\'s name, big, under the seal. Also on the last screen of the open-back ending.', { w: 300, scale: 4, font: 'stamp' }),
     subtitle: L('A FIELD UNIT OF THE OFFICE OF CIVIC RECORD', 'Under the name.', { w: 312 }),
     report: L('REPORT FOR DUTY', 'Menu, first time.', { w: MENU_W }),
     resume: L('RESUME SHIFT {SHIFT}', 'Menu, during a game.', { w: MENU_W }, { SHIFT: 3 }),
@@ -41,7 +42,7 @@ export const GROUPS = [
     film: L('FILM: {FILM} EXPOSURES   MERIT ON HAND: {MERIT}', 'Under the requests.', { w: 284 }, { FILM: 6, MERIT: 245 }),
     accept: L('● ACCEPT ORDER', 'Bottom left, blinking, when the order is new.', { w: 200 }),
     back: L('● BACK TO WORK', 'Bottom left when the order is opened from the menu.', { w: 200 }),
-    stamp: L('ISSUED', 'The red stamp on a new order.', { w: 110, scale: 2 }),
+    stamp: L('ISSUED', 'The red stamp on a new order.', { w: 110, scale: 2, font: 'stamp' }),
   } },
   { id: 'field', name: 'Viewfinder', lines: {
     firstHint: L('FRAME THE SUBJECT IN THE BRACKETS. SHOOT.\n▴ ▾ PICKS A REQUEST · SELECT: MENU', 'Notice over the picture the first time in the field (shift 1 only).', { w: 240, lines: 4 }, {}, { shift: 1 }),
@@ -69,9 +70,9 @@ export const GROUPS = [
   } },
   { id: 'develop', name: 'Develop', note: 'The print, its stamp and the readout after each photo.', lines: {
     analysing: L('ANALYSING EXPOSURE', 'Blinks while the modules look at the photo.', { w: 240, lines: 2 }),
-    filed: L('FILED', 'Big red stamp when a photo meets the request.', { w: 150, scale: 3 }),
-    merit: L('+{MERIT} MERIT', 'Bottom line of the FILED stamp.', { w: 150, scale: 2 }, { MERIT: 33 }),
-    notFiled: L('NOT FILED', 'Red stamp when it doesn\'t. Under it: the reason (Not filed page).', { w: 150, scale: 2 }),
+    filed: L('FILED', 'Big red stamp when a photo meets the request.', { w: 150, scale: 3, font: 'stamp' }),
+    merit: L('+{MERIT} MERIT', 'Bottom line of the FILED stamp.', { w: 150, scale: 2, font: 'stamp' }, { MERIT: 33 }),
+    notFiled: L('NOT FILED', 'Red stamp when it doesn\'t. Under it: the reason (Not filed page).', { w: 150, scale: 2, font: 'stamp' }),
     noRequest: L('NO OPEN REQUEST', 'Reason when every request is done.', { w: 250 }),
     continue: L('● CONTINUE', 'Top right once the stamp is down. Also on the endings.', { w: 150 }),
     shared: L('SHARED · INDEX {NO}', 'Under ● CONTINUE when the print went to the shared index.', { w: 200 }, { NO: '0042' }),
@@ -156,9 +157,9 @@ export const GROUPS = [
     bonus: L('DILIGENCE BONUS (20%)', 'Row, quota met.', { w: 220 }),
     citation: L('CITATION', 'Row, quota not met.', { w: 220 }),
     onHand: L('MERIT ON HAND', 'Row.', { w: 220 }),
-    approved: L('APPROVED', 'Stamp, quota met.', { w: 140, scale: 2 }),
-    cited: L('CITATION', 'Stamp, quota not met.', { w: 140, scale: 2 }),
-    citedWhy: L('QUOTA NOT MET', 'Second line of that stamp.', { w: 140 }),
+    approved: L('APPROVED', 'Stamp, quota met.', { w: 140, scale: 2, font: 'stamp' }),
+    cited: L('CITATION', 'Stamp, quota not met.', { w: 140, scale: 2, font: 'stamp' }),
+    citedWhy: L('QUOTA NOT MET', 'Second line of that stamp.', { w: 140, font: 'stamp' }),
     next: L('● REQUISITIONS', 'Bottom left, blinking.', { w: 200 }),
   } },
   { id: 'shop', name: 'Requisitions', lines: {
@@ -169,7 +170,7 @@ export const GROUPS = [
     off: L('OFF', 'What {CURRENT} says when the unit has none (TRACKING).', { w: 60 }),
     begin: L('BEGIN SHIFT {NEXT} ▸', 'Last row.', { w: 156 }, { NEXT: 4 }),
     done: L('RETURN TO TITLE', 'Last row after shift 7.', { w: 156 }),
-    approved: L('APPROVED', 'Stamp on a bought item.', { w: 120 }),
+    approved: L('APPROVED', 'Stamp on a bought item.', { w: 120, font: 'stamp' }),
     preview: L('PREVIEW: {WHAT}', 'Under the live preview.', { w: 124 }, { WHAT: 'SENSOR IV' }),
     current: L('CURRENT', 'What {WHAT} says when nothing is highlighted.', { w: 80 }),
     sensorNote: L('MORE PIXELS. SHARPER EVIDENCE PAYS MORE MERIT.', 'Note for SENSOR.', { w: 120, lines: 6 }),
@@ -224,7 +225,7 @@ export const GROUPS = [
     headingNotBelong: L('WHO RECORDERS SAY {LABEL}', 'The same for DOES NOT BELONG.', { w: 236 }, { LABEL: 'DOES NOT BELONG' }),
     sheetHints: L('◂ ▸ ▴ ▾ CHOOSE · ● VIEW · SELECT BACK', 'Bottom of a label\'s sheet.', { w: 240 }),
     loading: L('LOADING…', 'Bottom right while more prints load.', { w: 70 }),
-    filedAs: L('FILED AS', 'Stamp on one print, above its label.', { w: 120 }),
+    filedAs: L('FILED AS', 'Stamp on one print, above its label.', { w: 120, font: 'stamp' }),
     printNo: L('INDEX {NO} · {DATE}', 'Top left of one print.', { w: 200 }, { NO: '0042', DATE: '21 NOV 2026' }),
     browse: L('◂ ▸ BROWSE · {I}/{N} · SELECT BACK', 'Bottom left of one print.', { w: 200 }, { I: 3, N: 12 }),
     yours: L('YOURS · ▾ WITHDRAW', 'Bottom right of a print this unit sent.', { w: 110 }),
@@ -238,13 +239,13 @@ export const GROUPS = [
   { id: 'ending', name: 'Endings', note: 'Two endings so far: filing THE RECORDER on shift 7, and opening the back of the unit (shifts 5-6).', lines: {
     sheet: L('FILE {RECORDER} · {N} EXPOSURES', 'Shift 7 ending, first screen: every photo on a contact sheet.', { w: 300 }, { N: 41 }, { shift: 7 }),
     filedTitle: L('NOTICE OF COMPLETION', 'Shift 7 ending: the document\'s title.', { w: 180 }, {}, { shift: 7 }),
-    filedText: L('THE FILE ON RECORDER {RECORDER} IS COMPLETE.\n\nEXPOSURES ON FILE: {COUNT}\nREQUESTS FILED: {FILED}\n\nEVERY EXPOSURE DESCRIBES THE ONE WHO TOOK IT.\nTHE OFFICE THANKS YOU FOR YOUR SERVICE.', 'Shift 7 ending: the document. Each new line starts a paragraph; an empty line leaves a gap. {SUBJECTS} is how many exposures have a person in them.', { w: 272, lines: 13, doc: true }, { COUNT: 41, SUBJECTS: 23, FILED: 26 }, { shift: 7 }),
-    filedStamp: L('FILED', 'Shift 7 ending: the stamp on it (RECORDER {RECORDER} under it).', { w: 150, scale: 3 }, {}, { shift: 7 }),
+    filedText: L('THE FILE ON RECORDER {RECORDER} IS COMPLETE.\n\nEXPOSURES ON FILE: {COUNT}\nREQUESTS FILED: {FILED}\n\nEVERY EXPOSURE DESCRIBES THE ONE WHO TOOK IT.\nTHE OFFICE THANKS YOU FOR YOUR SERVICE.', 'Shift 7 ending: the document. Each new line starts a paragraph; an empty line leaves a gap. {SUBJECTS} is how many exposures have a person in them.', { w: 272, lines: 10, doc: true }, { COUNT: 41, SUBJECTS: 23, FILED: 26 }, { shift: 7 }),
+    filedStamp: L('FILED', 'Shift 7 ending: the stamp on it (RECORDER {RECORDER} under it).', { w: 150, scale: 3, font: 'stamp' }, {}, { shift: 7 }),
     revoked: L('CLEARANCE REVOKED', 'Shift 7 ending, last screen: over the picture, back at 40×30.', { w: 240, lines: 2 }, {}, { shift: 7 }),
     end: L('END · ● RETURN', 'Bottom of the last screen of both endings.', { w: 200 }),
     exposedTitle: L('INCIDENT REPORT', 'Open-back ending: the document\'s title.', { w: 180 }),
-    exposedText: L('UNIT {UNIT} WAS RETURNED WITH ITS BACK OPEN.\n\nEXPOSURES LOST TO LIGHT: {COUNT}\n\nRECORDER {RECORDER} COULD NOT BE REACHED FOR COMMENT.', 'Open-back ending: the document.', { w: 272, lines: 13, doc: true }, { COUNT: 41 }),
-    exposedStamp: L('INCOMPLETE', 'Open-back ending: the stamp on it.', { w: 150, scale: 2 }),
+    exposedText: L('UNIT {UNIT} WAS RETURNED WITH ITS BACK OPEN.\n\nEXPOSURES LOST TO LIGHT: {COUNT}\n\nRECORDER {RECORDER} COULD NOT BE REACHED FOR COMMENT.', 'Open-back ending: the document.', { w: 272, lines: 10, doc: true }, { COUNT: 41 }),
+    exposedStamp: L('INCOMPLETE', 'Open-back ending: the stamp on it.', { w: 150, scale: 2, font: 'stamp' }),
     noFile: L('NO FILE', 'Open-back ending, last screen, under the name.', { w: 240 }),
   } },
   { id: 'nocam', name: 'No camera', lines: {

@@ -14,7 +14,8 @@ import { DAYS, LAST_DAY, shiftLine, shownBy } from '../src/game/days.js';
 import { REQUESTS, KINDS, THINGS, COLORS, WORD_RULES, NOT_LIKE } from '../src/game/requests.js';
 import { MODULES, MODULE_ORDER } from '../src/vision/modules.js';
 import { SENSORS, TONES, LENSES, FILMS } from '../src/game/tiers.js';
-import { wrapText, textWidth, fitText } from '../src/engine/font.js';
+import { wrapText, textWidth, fitText, LINE_H } from '../src/engine/font.js';
+import { orderFilmY, orderSpare } from '../src/game/screens.js';
 import { seal } from '../src/game/ui.js';
 
 const DRAFT_KEY = 'clearance.controller.draft';
@@ -527,7 +528,7 @@ function fitMessage(m, fit, text) {
   if (m.over && !fit.lines) return { cls: 'warn', text: 'One line only here: the line break shows as a gap' };
   if (m.wide && fit.cut) return { cls: 'warn', text: `${m.wide} px too long here: the unit cuts it with …` };
   if (m.wide) return { cls: 'bad', text: `${m.wide} px too wide${fit.lines ? ' (one word is longer than the box)' : ''}: it runs over` };
-  const spare = fit.lines ? `${fit.lines - m.n} spare ${fit.lines - m.n === 1 ? 'line' : 'lines'}` : `${fit.w - Math.max(...m.rows.map((r) => textWidth(r, fit.scale || 1)))} px spare`;
+  const spare = fit.lines ? `${fit.lines - m.n} spare ${fit.lines - m.n === 1 ? 'line' : 'lines'}` : `${fit.w - Math.max(...m.rows.map((r) => textWidth(r, fit.scale || 1, fit.font)))} px spare`;
   return { cls: 'ok', text: `✓ fits · ${spare}` };
 }
 function textProblems(key, raw, allowed) {
@@ -579,15 +580,15 @@ function lineField(key) {
 }
 
 // --- shift pages ---------------------------------------------------------------------------
-// Where the film line lands on the work order (it must stay above ● ACCEPT ORDER at y 222).
+// Where the film line lands on the work order (it must stay above ● ACCEPT ORDER), measured
+// with the work order's own layout (screens.js).
 function orderRoom(n) {
   const d = DAYS[n - 1];
   const L = wrapText(shiftLine(d, 'memo'), 284).length;
-  const note = shiftLine(d, 'issueNote') ? 13 : 0;
   const M = wrapText(t('order.modules', { LIST: d.modules.map((id) => MODULES[id].name).join(' · ') }), 284).length;
   const R = shownBy(d);
-  const filmY = 65 + 9 * L + 9 * M + 11 * R + note;
-  return { L, R, filmY, spare: 213 - filmY };
+  const filmY = orderFilmY(L, !!shiftLine(d, 'issueNote'), M, R);
+  return { L, R, filmY, spare: orderSpare(filmY) };
 }
 function issued(n) {
   const iss = DEFAULTS.shifts[n - 1].issue || {};
@@ -631,10 +632,10 @@ function shiftPage(n) {
     const p = textProblems('', raw, ['RECORDER', 'UNIT']);
     const secs = (shiftLine(DAYS[n - 1], 'memo').length / 70).toFixed(1);
     if (p.length) { memoMsg.className = 'msg bad'; memoMsg.textContent = p.map((x) => x.text).join(' · '); return; }
-    memoMsg.className = `msg ${r.spare < 0 ? 'bad' : r.spare < 9 ? 'warn' : 'ok'}`;
+    memoMsg.className = `msg ${r.spare < 0 ? 'bad' : r.spare < LINE_H ? 'warn' : 'ok'}`;
     memoMsg.textContent = r.spare < 0
       ? `${r.L} lines: with ${plural(r.R, 'request')} the work order runs ${-r.spare} px into ● ACCEPT ORDER. Shorten it, or take a slot out.`
-      : `${r.L} lines · ${r.spare >= 9 ? `room for ${Math.floor(r.spare / 9)} more` : 'just fits'} with ${plural(r.R, 'request')} · types out in ${secs} s`;
+      : `${r.L} lines · ${r.spare >= LINE_H ? `room for ${Math.floor(r.spare / LINE_H)} more` : 'just fits'} with ${plural(r.R, 'request')} · types out in ${secs} s`;
   });
   const note = capsInput(h('input', { class: 't', type: 'text', id: `shift-${n}-issueNote`, value: s.issueNote || '', placeholder: 'none', spellcheck: 'false' }), (v) => change(`shift:${n}:issueNote`, () => app.draft.setShift(n, 'issueNote', v)));
   const noteMsg = h('span', { class: 'msg' });

@@ -1,8 +1,96 @@
-// A hand-drawn 5x7 bitmap font (uppercase, digits, punctuation, a few symbols).
-// Glyphs are trimmed to their used columns, so text is proportional. Lowercase is drawn
-// as uppercase: every form in the Office is typed in capitals.
+// Two hand-drawn bitmap faces (uppercase, digits, punctuation, a few symbols): the unit's
+// type, 5 wide and 9 tall (7 tall until Dec 2, when it was made bigger to read), and the
+// rubber stamps' face, the first 5x7 type, kept for the stamps and the CLEARANCE logo.
+// Glyphs are trimmed to their used columns, so text is proportional. Lowercase is drawn as
+// uppercase: every form in the Office is typed in capitals.
 
-const G = {
+const G9 = {
+  A: '.###. #...# #...# #...# ##### #...# #...# #...# #...#',
+  B: '####. #...# #...# #...# ####. #...# #...# #...# ####.',
+  C: '.###. #...# #.... #.... #.... #.... #.... #...# .###.',
+  D: '###.. #..#. #...# #...# #...# #...# #...# #..#. ###..',
+  E: '##### #.... #.... #.... ####. #.... #.... #.... #####',
+  F: '##### #.... #.... #.... ####. #.... #.... #.... #....',
+  G: '.###. #...# #.... #.... #.### #...# #...# #...# .####',
+  H: '#...# #...# #...# #...# ##### #...# #...# #...# #...#',
+  I: '### .#. .#. .#. .#. .#. .#. .#. ###',
+  J: '..### ...#. ...#. ...#. ...#. ...#. #..#. #..#. .##..',
+  K: '#...# #...# #..#. #.#.. ##... #.#.. #..#. #...# #...#',
+  L: '#.... #.... #.... #.... #.... #.... #.... #.... #####',
+  M: '#...# ##.## #.#.# #.#.# #...# #...# #...# #...# #...#',
+  N: '#...# #...# ##..# ##..# #.#.# #..## #..## #...# #...#',
+  O: '.###. #...# #...# #...# #...# #...# #...# #...# .###.',
+  P: '####. #...# #...# #...# ####. #.... #.... #.... #....',
+  Q: '.###. #...# #...# #...# #...# #...# #.#.# #..#. .##.#',
+  R: '####. #...# #...# #...# ####. #.#.. #..#. #...# #...#',
+  S: '.#### #.... #.... #.... .###. ....# ....# ....# ####.',
+  T: '##### ..#.. ..#.. ..#.. ..#.. ..#.. ..#.. ..#.. ..#..',
+  U: '#...# #...# #...# #...# #...# #...# #...# #...# .###.',
+  V: '#...# #...# #...# #...# #...# #...# .#.#. .#.#. ..#..',
+  W: '#...# #...# #...# #...# #...# #.#.# #.#.# #.#.# .#.#.',
+  X: '#...# #...# .#.#. .#.#. ..#.. .#.#. .#.#. #...# #...#',
+  Y: '#...# #...# #...# .#.#. ..#.. ..#.. ..#.. ..#.. ..#..',
+  Z: '##### ....# ....# ...#. ..#.. .#... #.... #.... #####',
+  0: '.###. #...# #...# #..## #.#.# ##..# #...# #...# .###.',
+  1: '.#. ##. .#. .#. .#. .#. .#. .#. ###',
+  2: '.###. #...# ....# ....# ...#. ..#.. .#... #.... #####',
+  3: '.###. #...# ....# ....# ..##. ....# ....# #...# .###.',
+  4: '...#. ..##. .#.#. #..#. #..#. ##### ...#. ...#. ...#.',
+  5: '##### #.... #.... ####. ....# ....# ....# #...# .###.',
+  6: '..##. .#... #.... #.... ####. #...# #...# #...# .###.',
+  7: '##### ....# ....# ...#. ..#.. ..#.. .#... .#... .#...',
+  8: '.###. #...# #...# #...# .###. #...# #...# #...# .###.',
+  9: '.###. #...# #...# #...# .#### ....# ....# ...#. .##..',
+  '.': '. . . . . . . . #',
+  ',': '.. .. .. .. .. .. .. .# #.',
+  ':': '. . # . . . . # .',
+  ';': '.. .. .# .. .. .. .. .# #.',
+  '!': '# # # # # # # . #',
+  '?': '.###. #...# ....# ....# ...#. ..#.. ..#.. ..... ..#..',
+  "'": '# # . . . . . . .',
+  '"': '#.# #.# ... ... ... ... ... ... ...',
+  '-': '.... .... .... .... #### .... .... .... ....',
+  '+': '..... ..... ..#.. ..#.. ##### ..#.. ..#.. ..... .....',
+  '=': '.... .... .... #### .... #### .... .... ....',
+  '/': '....# ....# ...#. ...#. ..#.. .#... .#... #.... #....',
+  '(': '..# .#. #.. #.. #.. #.. #.. .#. ..#',
+  ')': '#.. .#. ..# ..# ..# ..# ..# .#. #..',
+  '[': '### #.. #.. #.. #.. #.. #.. #.. ###',
+  ']': '### ..# ..# ..# ..# ..# ..# ..# ###',
+  '<': '.... ...# ..#. .#.. #... .#.. ..#. ...# ....',
+  '>': '.... #... .#.. ..#. ...# ..#. .#.. #... ....',
+  '#': '..... .#.#. .#.#. ##### .#.#. ##### .#.#. .#.#. .....',
+  '%': '##..# ##..# ...#. ...#. ..#.. .#... .#... #..## #..##',
+  '&': '.##.. #..#. #..#. #.#.. .#... #.#.# #..#. #..#. .##.#',
+  '*': '..... ..... #.#.# .###. ##### .###. #.#.# ..... .....',
+  '_': '..... ..... ..... ..... ..... ..... ..... ..... #####',
+  '@': '.###. #...# #...# #.### #.#.# #.### #.... #.... .###.',
+  '$': '..#.. .#### #.#.. #.#.. .###. ..#.# ..#.# ####. ..#..',
+  '|': '# # # # # # # # #',
+  '°': '.#. #.# .#. ... ... ... ... ... ...',
+  '·': '. . . . # . . . .',
+  '—': '..... ..... ..... ..... ##### ..... ..... ..... .....',
+  '–': '.... .... .... .... #### .... .... .... ....',
+  '−': '.... .... .... .... #### .... .... .... ....',
+  '…': '..... ..... ..... ..... ..... ..... ..... ..... #.#.#',
+  '▸': '.... #... ##.. ###. #### ###. ##.. #... ....',
+  '◂': '.... ...# ..## .### #### .### ..## ...# ....',
+  '▴': '..... ..... ..... ..#.. .###. ##### ..... ..... .....',
+  '▾': '..... ..... ..... ##### .###. ..#.. ..... ..... .....',
+  '●': '..... ..... .###. ##### ##### ##### .###. ..... .....',
+  '○': '..... ..... .###. #...# #...# #...# .###. ..... .....',
+  '■': '..... ..... ##### ##### ##### ##### ##### ..... .....',
+  '□': '..... ..... ##### #...# #...# #...# ##### ..... .....',
+  '✓': '..... ..... ....# ....# ...#. #.#.. .#... ..... .....',
+  '×': '..... ..... #...# .#.#. ..#.. .#.#. #...# ..... .....',
+  '←': '..... ..... ..#.. .#... ##### .#... ..#.. ..... .....',
+  '→': '..... ..... ..#.. ...#. ##### ...#. ..#.. ..... .....',
+  '↑': '..#.. .###. #.#.# ..#.. ..#.. ..#.. ..#.. ..#.. ..#..',
+  '↓': '..#.. ..#.. ..#.. ..#.. ..#.. ..#.. #.#.# .###. ..#..',
+};
+
+// The stamps' face (the type until Dec 2).
+const G7 = {
   A: '.###. #...# #...# ##### #...# #...# #...#',
   B: '####. #...# #...# ####. #...# #...# ####.',
   C: '.###. #...# #.... #.... #.... #...# .###.',
@@ -87,60 +175,68 @@ const G = {
   '↓': '..... ..#.. ..#.. ..#.. #.#.# .###. ..#..',
 };
 
-export const GLYPH_H = 7;
-export const LINE_H = 9;
-const SPACE_W = 3;
-
-// Decode to {w, rows: Uint8Array of bitmasks}, trimming unused columns on both sides.
-const GLYPHS = {};
-for (const [ch, def] of Object.entries(G)) {
-  const rows = def.split(' ');
-  if (rows.length !== GLYPH_H) throw new Error(`glyph ${ch} has ${rows.length} rows`);
-  let min = 99, max = -1;
-  for (const r of rows) for (let i = 0; i < r.length; i++) if (r[i] === '#') { min = Math.min(min, i); max = Math.max(max, i); }
-  if (max < 0) { min = 0; max = 0; }
-  const w = max - min + 1;
-  const bits = new Uint8Array(GLYPH_H);
-  rows.forEach((r, y) => { for (let x = min; x <= max; x++) if (r[x] === '#') bits[y] |= 1 << (x - min); });
-  GLYPHS[ch] = { w, bits };
+// Decode a table to {w, bits} per glyph, trimming unused columns on both sides.
+function face(table, h, lineH, space) {
+  const glyphs = {};
+  for (const [ch, def] of Object.entries(table)) {
+    const rows = def.split(' ');
+    if (rows.length !== h) throw new Error(`glyph ${ch} has ${rows.length} rows, not ${h}`);
+    let min = 99, max = -1;
+    for (const r of rows) for (let i = 0; i < r.length; i++) if (r[i] === '#') { min = Math.min(min, i); max = Math.max(max, i); }
+    if (max < 0) { min = 0; max = 0; }
+    const w = max - min + 1;
+    const bits = new Uint16Array(h);
+    rows.forEach((r, y) => { for (let x = min; x <= max; x++) if (r[x] === '#') bits[y] |= 1 << (x - min); });
+    glyphs[ch] = { w, bits };
+  }
+  return { h, lineH, space, glyphs };
 }
-export const glyphChars = () => Object.keys(GLYPHS);
 
-function glyph(ch) {
+// The unit's type (every line it shows) and the rubber stamps' face (stamps and the logo).
+export const TYPE = face(G9, 9, 12, 3);
+export const STAMP_FACE = face(G7, 7, 9, 3);
+export const GLYPH_H = TYPE.h;
+export const LINE_H = TYPE.lineH;
+export const glyphChars = () => Object.keys(TYPE.glyphs);
+
+const faceOf = (f) => (f === 'stamp' ? STAMP_FACE : f && f.glyphs ? f : TYPE);
+function glyph(F, ch) {
   if (ch === ' ') return null;
-  return GLYPHS[ch] || GLYPHS[ch.toUpperCase()] || GLYPHS['?'];
+  return F.glyphs[ch] || F.glyphs[ch.toUpperCase()] || F.glyphs['?'];
 }
 
-export function textWidth(s, scale = 1) {
+export function textWidth(s, scale = 1, font) {
+  const F = faceOf(font);
   let w = 0;
-  for (const ch of String(s)) { const g = glyph(ch); w += (g ? g.w + 1 : SPACE_W + 1) * scale; }
+  for (const ch of String(s)) { const g = glyph(F, ch); w += (g ? g.w + 1 : F.space + 1) * scale; }
   return Math.max(0, w - scale);
 }
 
 // Draws text with its top-left at (x, y). Options: scale, align ('left'|'center'|'right'),
-// bg (fills a box behind the text), pad (box padding), shadow (colour drawn 1px down-right).
+// bg (fills a box behind the text), pad (box padding), shadow (colour drawn 1px down-right),
+// font ('stamp' for the stamps' face).
 export function drawText(scr, s, x, y, color, o = {}) {
   s = String(s);
-  const scale = o.scale || 1;
-  const w = textWidth(s, scale);
+  const F = faceOf(o.font), scale = o.scale || 1;
+  const w = textWidth(s, scale, F);
   if (o.align === 'center') x -= (w / 2) | 0;
   else if (o.align === 'right') x -= w;
   x |= 0; y |= 0;
   if (o.bg !== undefined) {
     const p = o.pad === undefined ? 2 : o.pad;
-    scr.rect(x - p, y - p, w + p * 2, GLYPH_H * scale + p * 2, o.bg);
+    scr.rect(x - p, y - p, w + p * 2, F.h * scale + p * 2, o.bg);
   }
-  if (o.shadow !== undefined) drawRun(scr, s, x + scale, y + scale, o.shadow, scale);
-  drawRun(scr, s, x, y, color, scale);
+  if (o.shadow !== undefined) drawRun(scr, F, s, x + scale, y + scale, o.shadow, scale);
+  drawRun(scr, F, s, x, y, color, scale);
   return w;
 }
 
-function drawRun(scr, s, x, y, color, scale) {
+function drawRun(scr, F, s, x, y, color, scale) {
   let cx = x;
   for (const ch of s) {
-    const g = glyph(ch);
-    if (!g) { cx += (SPACE_W + 1) * scale; continue; }
-    for (let row = 0; row < GLYPH_H; row++) {
+    const g = glyph(F, ch);
+    if (!g) { cx += (F.space + 1) * scale; continue; }
+    for (let row = 0; row < F.h; row++) {
       const bits = g.bits[row];
       if (!bits) continue;
       for (let col = 0; col < g.w; col++) {
@@ -154,13 +250,13 @@ function drawRun(scr, s, x, y, color, scale) {
 }
 
 // Greedy word wrap to a pixel width. Honours '\n'.
-export function wrapText(s, maxW, scale = 1) {
+export function wrapText(s, maxW, scale = 1, font) {
   const out = [];
   for (const para of String(s).split('\n')) {
     let line = '';
     for (const word of para.split(/\s+/).filter(Boolean)) {
       const next = line ? line + ' ' + word : word;
-      if (textWidth(next, scale) <= maxW || !line) line = next;
+      if (textWidth(next, scale, font) <= maxW || !line) line = next;
       else { out.push(line); line = word; }
     }
     out.push(line);
@@ -169,9 +265,9 @@ export function wrapText(s, maxW, scale = 1) {
 }
 
 // Cut a string to fit a width, adding an ellipsis.
-export function fitText(s, maxW, scale = 1) {
+export function fitText(s, maxW, scale = 1, font) {
   s = String(s);
-  if (textWidth(s, scale) <= maxW) return s;
-  while (s.length > 1 && textWidth(s + '…', scale) > maxW) s = s.slice(0, -1);
+  if (textWidth(s, scale, font) <= maxW) return s;
+  while (s.length > 1 && textWidth(s + '…', scale, font) > maxW) s = s.slice(0, -1);
   return s + '…';
 }

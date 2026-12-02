@@ -3,7 +3,7 @@
 // game's own font, seal, stamps and palettes.
 //   ?index=<url>  another index (local tests: ?index=http://localhost:8787)
 //   ?admin        William's view: paste the admin key once per tab to delete or approve prints
-import { drawText, textWidth, GLYPH_H } from '../src/engine/font.js';
+import { drawText, textWidth, GLYPH_H, STAMP_FACE } from '../src/engine/font.js';
 import { THEMES, STAMP, themeColors } from '../src/engine/palette.js';
 import { unpack } from '../src/engine/screen.js';
 import { seal, stamp } from '../src/game/ui.js';
@@ -86,12 +86,12 @@ function drawPrint(canvas, px) {
 // The Office's stamp, the way the camera prints it: FILED AS / SAD.
 function stampCanvas(canvas, word, seed) {
   const lines = [['FILED AS', 1], [word, 2]];
-  const iw = Math.max(...lines.map(([t, s]) => textWidth(t, s))) + 16, ih = lines.reduce((a, [, s]) => a + GLYPH_H * s, 0) + 4 + 16;
+  const iw = Math.max(...lines.map(([t, s]) => textWidth(t, s, STAMP_FACE))) + 16, ih = lines.reduce((a, [, s]) => a + STAMP_FACE.h * s, 0) + 4 + 16;
   const R = Math.ceil(Math.hypot(iw, ih) / 2) + 3;
   const r = new Raster(2 * R, Math.ceil(ih * 1.25) + 6, canvas);
   stamp(r, lines, R, Math.round(r.h / 2), STAMP, { seed, angle: -0.08 });
   r.present();
-  const cx = Math.min(236, 320 - textWidth(word, 2) / 2 - 16), cy = 46;
+  const cx = Math.min(236, 320 - textWidth(word, 2, STAMP_FACE) / 2 - 16), cy = 46;
   Object.assign(canvas.style, { width: `${(r.w / 320) * 100}%`, left: `${((cx - R) / 320) * 100}%`, top: `${((cy - r.h / 2) / 240) * 100}%` });
 }
 
