@@ -1,6 +1,12 @@
 // The unit's lens: getUserMedia on a phone or laptop. Everything downstream asks for a
 // 4:3 crop (with digital zoom) drawn into a canvas, so a Pi camera or a still image for
 // tests can stand in without changes.
+//
+// turn: main.js sets it while the unit is drawn turned a quarter on an upright page (a
+// phone held sideways with rotation lock on). iOS then still sends upright-phone frames, so
+// the world arrives on its side; a portrait frame is turned a quarter left before the crop,
+// and the screen and the models see it level. Frames that already come in landscape are
+// left alone.
 
 export class Camera {
   constructor(video) {
@@ -11,11 +17,16 @@ export class Camera {
     this.error = '';
     this.image = null; // test hook: a still image used instead of the camera
     this.mirror = false;
+    this.turn = false;
   }
 
   get source() { return this.image || this.video; }
-  get width() { return this.image ? this.image.naturalWidth || this.image.width : this.video.videoWidth; }
-  get height() { return this.image ? this.image.naturalHeight || this.image.height : this.video.videoHeight; }
+  get rawW() { return this.image ? this.image.naturalWidth || this.image.width : this.video.videoWidth; }
+  get rawH() { return this.image ? this.image.naturalHeight || this.image.height : this.video.videoHeight; }
+  get turned() { return this.turn && this.rawH > this.rawW; }
+  // The picture as the unit uses it (turned, if it is).
+  get width() { return this.turned ? this.rawH : this.rawW; }
+  get height() { return this.turned ? this.rawW : this.rawH; }
   get ready() { return !!this.image || (this.state === 'live' && this.video.videoWidth > 0); }
 
   // One request at a time: a second call while the browser is asking returns the same promise.
@@ -75,7 +86,7 @@ export class Camera {
   }
   useLive() { this.image = null; this.state = this.stream ? 'live' : 'off'; }
 
-  // The 4:3 centre crop of the source, narrowed by zoom.
+  // The 4:3 centre crop of the picture (turned, if it is), narrowed by zoom.
   crop(zoom = 1) {
     const vw = this.width, vh = this.height;
     let sw, sh;
@@ -92,7 +103,15 @@ export class Camera {
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
     if (this.mirror) { ctx.translate(w, 0); ctx.scale(-1, 1); }
-    ctx.drawImage(this.source, sx, sy, sw, sh, 0, 0, w, h);
+    if (this.turned) {
+      // The crop is in the turned picture: map it onto (0, 0, w, h), then lay the raw frame
+      // into that picture a quarter turn left, raw (x, y) landing at (y, rawW - x).
+      ctx.beginPath(); ctx.rect(0, 0, w, h); ctx.clip();
+      ctx.scale(w / sw, h / sh);
+      ctx.translate(-sx, -sy);
+      ctx.transform(0, -1, 1, 0, 0, this.rawW);
+      ctx.drawImage(this.source, 0, 0);
+    } else ctx.drawImage(this.source, sx, sy, sw, sh, 0, 0, w, h);
     ctx.restore();
     return true;
   }

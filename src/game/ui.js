@@ -1,9 +1,17 @@
 // Drawing helpers for the Office's paperwork: desk, paper, seal, rubber stamps, lists.
 import { W, H } from '../engine/screen.js';
-import { drawText, textWidth, wrapText, LINE_H, GLYPH_H } from '../engine/font.js';
+import { drawText, textWidth, wrapText, LINE_H, GLYPH_H, STAMP_FACE } from '../engine/font.js';
 import { t } from './text.js';
 
 export { drawText, textWidth, wrapText, LINE_H, GLYPH_H };
+
+// Heights built on the type (9 px tall since Dec 2): a list row (2 px over and under the
+// letters), a bar along the top or bottom of the screen, a label tag over a box, and a
+// document header from its top to its rule.
+export const ROW = GLYPH_H + 4;
+export const BAR_H = GLYPH_H + 4;
+export const TAG_H = GLYPH_H + 3;
+export const HEADER_H = 23;
 
 // The desk the paperwork sits on: ink with a faint dot grain.
 export function desk(scr, P) {
@@ -40,11 +48,11 @@ export function seal(scr, cx, cy, r, ink, bg) {
 }
 
 export function header(scr, x, y, w, title, P, right = '') {
-  seal(scr, x + 9, y + 9, 8, P.ink, P.paper);
-  drawText(scr, t('global.office'), x + 21, y + 2, P.ink);
-  drawText(scr, title, x + 21, y + 11, P.ink);
-  if (right) drawText(scr, right, x + w, y + 2, P.ink, { align: 'right' });
-  rule(scr, x, x + w, y + 21, P);
+  seal(scr, x + 9, y + 10, 8, P.ink, P.paper);
+  drawText(scr, t('global.office'), x + 21, y + 1, P.ink);
+  drawText(scr, title, x + 21, y + 12, P.ink);
+  if (right) drawText(scr, right, x + w, y + 1, P.ink, { align: 'right' });
+  rule(scr, x, x + w, y + HEADER_H, P);
 }
 
 // --- rubber stamps --------------------------------------------------------------------------
@@ -66,10 +74,11 @@ function smooth(x, y, s) {
   return (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy;
 }
 
-// lines: [[text, scale], ...]. Drawn rotated by `angle` with worn, uneven ink.
+// lines: [[text, scale], ...], in the stamps' own face. Drawn rotated by `angle` with worn, uneven ink.
 // reveal 0..1 lets a stamp "land" (it grows from a smaller size for a frame or two).
-export function stamp(scr, lines, cx, cy, color, { angle = -0.13, seed = 7, pad = 5, reveal = 1 } = {}) {
-  const sizes = lines.map(([t, s]) => ({ t, s, w: textWidth(t, s), h: GLYPH_H * s }));
+// zoom: draw the whole stamp bigger (1.5 = half again), pixels and all.
+export function stamp(scr, lines, cx, cy, color, { angle = -0.13, seed = 7, pad = 5, reveal = 1, zoom = 1 } = {}) {
+  const sizes = lines.map(([t, s]) => ({ t, s, w: textWidth(t, s, STAMP_FACE), h: STAMP_FACE.h * s }));
   const iw = Math.max(...sizes.map((z) => z.w)) + pad * 2 + 6;
   const ih = sizes.reduce((a, z) => a + z.h, 0) + (sizes.length - 1) * 4 + pad * 2 + 6;
   const m = new Mask(iw, ih);
@@ -77,12 +86,12 @@ export function stamp(scr, lines, cx, cy, color, { angle = -0.13, seed = 7, pad 
   m.frame(4, 4, iw - 8, ih - 8, 1);
   let ty = pad + 3;
   for (const z of sizes) {
-    drawText(m, z.t, Math.round((iw - z.w) / 2), ty, 1, { scale: z.s });
+    drawText(m, z.t, Math.round((iw - z.w) / 2), ty, 1, { scale: z.s, font: STAMP_FACE });
     ty += z.h + 4;
   }
-  const k = 1 / Math.max(0.3, reveal);
+  const k = 1 / Math.max(0.3, reveal) / zoom;
   const ca = Math.cos(angle), sa = Math.sin(angle);
-  const R = Math.ceil(Math.hypot(iw, ih) / 2 / Math.max(0.3, reveal)) + 2;
+  const R = Math.ceil((Math.hypot(iw, ih) / 2) * zoom / Math.max(0.3, reveal)) + 2;
   for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
     const sx = (dx * ca + dy * sa) * k + iw / 2, sy = (-dx * sa + dy * ca) * k + ih / 2;
     const ix = Math.floor(sx), iy = Math.floor(sy);
@@ -94,22 +103,29 @@ export function stamp(scr, lines, cx, cy, color, { angle = -0.13, seed = 7, pad 
 }
 
 // --- lists and notices ----------------------------------------------------------------------
-// items: [{ label, value?, dim? }]. Returns the row height used.
-export function list(scr, items, sel, x, y, w, P, rowH = 11) {
-  items.forEach((it, i) => {
-    const yy = y + i * rowH, on = i === sel;
-    if (on) scr.rect(x, yy - 2, w, rowH, P.ink);
+// items: [{ label, value?, dim? }]. With more items than `max` rows it shows a window that
+// follows the selection, with ▴ ▾ over and under it where there's more. Returns the row height.
+export function list(scr, items, sel, x, y, w, P, rowH = ROW, max = items.length) {
+  const n = Math.min(max, items.length);
+  const top = Math.max(0, Math.min(sel - (n >> 1), items.length - n));
+  for (let i = top; i < top + n; i++) {
+    const it = items[i], yy = y + (i - top) * rowH, on = i === sel;
+    const pad = (rowH - GLYPH_H) >> 1; // the bar reaches as far above the type as below it
+    if (on) scr.rect(x, yy - pad, w, GLYPH_H + pad * 2, P.ink);
     const fg = on ? P.paper : it.dim ? P.mid : P.ink;
     if (on) drawText(scr, '▸', x + 3, yy, fg);
     drawText(scr, it.label, x + 10, yy, fg);
     if (it.value !== undefined) drawText(scr, it.value, x + w - 4, yy, fg, { align: 'right' });
-  });
+  }
+  if (top > 0) drawText(scr, '▴', x + w / 2, y - 8, P.mid, { align: 'center' });
+  if (top + n < items.length) drawText(scr, '▾', x + w / 2, y + n * rowH - 4, P.mid, { align: 'center' });
   return rowH;
 }
 
+// A notice in a box, centred: 5 px around the lines.
 export function notice(scr, text, P, y = 108, invert = false) {
   const lines = wrapText(text, 240);
-  const w = Math.max(...lines.map((l) => textWidth(l))) + 14, h = lines.length * LINE_H + 9;
+  const w = Math.max(...lines.map((l) => textWidth(l))) + 14, h = (lines.length - 1) * LINE_H + GLYPH_H + 10;
   const x = Math.round((W - w) / 2);
   const bg = invert ? P.paper : P.ink, fg = invert ? P.ink : P.paper;
   scr.rect(x - 1, y - 1, w + 2, h + 2, fg);
@@ -127,4 +143,4 @@ export function bar(scr, x, y, w, frac, P, bg = P.paper, fg = P.ink) {
 export function dim(scr, P, x = 0, y = 0, w = W, h = H) { scr.checker(x, y, w, h, P.ink); }
 
 // Footer hints in the house style.
-export function hints(scr, text, P, y = H - 10, color = P.ink) { drawText(scr, text, W / 2, y, color, { align: 'center' }); }
+export function hints(scr, text, P, y = H - 11, color = P.ink) { drawText(scr, text, W / 2, y, color, { align: 'center' }); }

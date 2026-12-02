@@ -26,11 +26,12 @@ export const LENSES = [
   { zoom: 4, name: 'LENS III', spec: 'ZOOM TO 4×' },
 ];
 
+// Film is meant to be scarce (Nov 26: half the first 12 / 18 / 24 / 36).
 export const FILMS = [
-  { n: 12, name: 'FILM I', spec: '12 EXPOSURES' },
-  { n: 18, name: 'FILM II', spec: '18 EXPOSURES' },
-  { n: 24, name: 'FILM III', spec: '24 EXPOSURES' },
-  { n: 36, name: 'FILM IV', spec: '36 EXPOSURES' },
+  { n: 6, name: 'FILM I', spec: '6 EXPOSURES' },
+  { n: 9, name: 'FILM II', spec: '9 EXPOSURES' },
+  { n: 12, name: 'FILM III', spec: '12 EXPOSURES' },
+  { n: 18, name: 'FILM IV', spec: '18 EXPOSURES' },
 ];
 
 // Merit multiplier for a sharper sensor: better evidence is worth more to the Office.

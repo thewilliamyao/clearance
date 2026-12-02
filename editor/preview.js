@@ -4,7 +4,7 @@
 // runs into it on the unit.
 import { Screen, W, H, unpack } from '../src/engine/screen.js';
 import { THEMES, themeColors, STAMP } from '../src/engine/palette.js';
-import { drawText, textWidth, wrapText, fitText, LINE_H, GLYPH_H, glyphChars } from '../src/engine/font.js';
+import { drawText, textWidth, wrapText, fitText, glyphChars, TYPE, STAMP_FACE } from '../src/engine/font.js';
 import { stamp, dim, notice } from '../src/game/ui.js';
 import * as S from '../src/game/screens.js';
 import { TRACKS } from '../src/game/game.js';
@@ -53,40 +53,44 @@ export class Raster {
   present() { this.ctx.putImageData(this.img, 0, 0); return this.canvas; }
 }
 
+// The face a line is drawn in on the unit: its type, or the stamps' face (fit.font 'stamp').
+const faceFor = (fit) => (fit.font === 'stamp' ? STAMP_FACE : TYPE);
+
 // How a line sits in its box: its rows as the unit wraps them, and whether it fits.
 export function measure(text, fit) {
-  const scale = fit.scale || 1;
+  const scale = fit.scale || 1, F = faceFor(fit);
   if (fit.doc) {
     // The endings' documents: each line is a paragraph; an empty one leaves a gap.
     const rows = [];
-    for (const para of String(text).split('\n')) { const w = wrapText(para, fit.w, scale); rows.push(...w); }
+    for (const para of String(text).split('\n')) { const w = wrapText(para, fit.w, scale, F); rows.push(...w); }
     const n = rows.length;
     return { rows, wide: 0, over: n > fit.lines ? n - fit.lines : 0, n };
   }
   if (fit.lines) {
-    const rows = wrapText(text, fit.w, scale);
-    const wide = Math.max(0, ...rows.map((r) => textWidth(r, scale) - fit.w)); // one word longer than the box
+    const rows = wrapText(text, fit.w, scale, F);
+    const wide = Math.max(0, ...rows.map((r) => textWidth(r, scale, F) - fit.w)); // one word longer than the box
     return { rows, wide, over: Math.max(0, rows.length - fit.lines), n: rows.length };
   }
   const rows = String(text).split('\n');
-  const wide = Math.max(0, ...rows.map((r) => textWidth(r, scale) - fit.w));
+  const wide = Math.max(0, ...rows.map((r) => textWidth(r, scale, F) - fit.w));
   return { rows, wide, over: Math.max(0, rows.length - 1), n: rows.length };
 }
 
 // One line drawn in its box, at the unit's pixel size (the canvas is scaled up in CSS).
 // The box is the paper; anything outside it is shaded.
 export function lineCanvas(text, fit, canvas) {
-  const scale = fit.scale || 1, m = measure(text, fit);
-  const rowH = (fit.lines || fit.doc ? LINE_H : GLYPH_H + 2) * scale;
+  const scale = fit.scale || 1, m = measure(text, fit), F = faceFor(fit);
+  const rowH = (fit.lines || fit.doc ? F.lineH : F.h + 2) * scale;
+  const gap = fit.lines || fit.doc ? (F.lineH - F.h) * scale : 2 * scale; // under the last row
   const pad = 3;
   const boxW = fit.w, boxRows = Math.max(1, fit.lines || 1);
-  const w = Math.max(boxW, ...m.rows.map((r) => textWidth(r, scale))) + pad * 2 + 1;
-  const h = Math.max(boxRows, m.rows.length) * rowH + pad * 2 - (fit.lines || fit.doc ? (LINE_H - GLYPH_H) * scale : 2 * scale) + 1;
+  const w = Math.max(boxW, ...m.rows.map((r) => textWidth(r, scale, F))) + pad * 2 + 1;
+  const h = Math.max(boxRows, m.rows.length) * rowH + pad * 2 - gap + 1;
   const r = new Raster(w, h, canvas);
   r.clear(P.mid);
-  r.rect(0, 0, boxW + pad * 2, boxRows * rowH + pad * 2 - (fit.lines || fit.doc ? (LINE_H - GLYPH_H) * scale : 2 * scale), P.paper);
+  r.rect(0, 0, boxW + pad * 2, boxRows * rowH + pad * 2 - gap, P.paper);
   // A line the unit cuts with … (fitText) is drawn cut, the way it shows.
-  m.rows.forEach((row, k) => drawText(r, fit.cut && !fit.lines ? fitText(row, fit.w, scale) : row, pad, pad + k * rowH, k >= boxRows ? P.stamp : P.ink, { scale }));
+  m.rows.forEach((row, k) => drawText(r, fit.cut && !fit.lines ? fitText(row, fit.w, scale, F) : row, pad, pad + k * rowH, k >= boxRows ? P.stamp : P.ink, { scale, font: F }));
   if (m.wide) for (let y = 0; y < h; y += 2) r.pset(pad + boxW, y, P.stamp);
   return { canvas: r.present(), ...m };
 }
@@ -130,7 +134,7 @@ export class FakeGame {
   get dayDef() { return DAYS[this.save.day - 1]; }
   drawOrder(seed) {
     const { requests, quota } = makeOrder(this.day, seeded(seed * 7919 + this.day), []);
-    return { requests, quota, film: FILMS[this.tier('film')].n, earned: 0, shots: 0, seed, day: this.day };
+    return { requests, quota, film: FILMS[this.tier('film')].n, filmMax: FILMS[this.tier('film')].n, earned: 0, shots: 0, seed, day: this.day };
   }
   tier(track) { return Math.max(0, this.save.own[track] || 0); }
   trackDef(track) { return TRACKS[track]; }
@@ -197,14 +201,14 @@ export const SCREENS = {
   filed(n, seed, text = 'SOMETHING RED', merit = 33) {
     const g = new FakeGame(n);
     g.renderLive(1);
-    stamp(g.scr, merit ? [[t('develop.filed'), 3], [fitText(text, 220), 1], [t('develop.merit', { MERIT: merit }), 2]] : [[t('develop.filed'), 3], [text, 1]], 160, 62, P.stamp, { seed: 3, angle: -0.07 });
+    S.filedStamp(g.scr, P, text, merit, 3);
     drawText(g.scr, t('develop.continue'), W - 4, 3, P.paper, { align: 'right', bg: P.ink });
     return g.done();
   },
   notFiled(n, seed, why) {
     const g = new FakeGame(n);
     g.renderLive(1);
-    stamp(g.scr, [[t('develop.notFiled'), 2], [fitText(why || t('verdict.noSubject'), 250), 1]], 160, 52, P.stamp, { seed: 4, angle: 0.04 });
+    S.notFiledStamp(g.scr, P, why || t('verdict.noSubject'), 4);
     drawText(g.scr, t('develop.continue'), W - 4, 3, P.paper, { align: 'right', bg: P.ink });
     return g.done();
   },

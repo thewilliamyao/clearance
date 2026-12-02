@@ -24,6 +24,7 @@ export class Input {
     this.listeners = [];
     this.els = {}; // on-screen buttons, to show them pressed whatever pressed them
     this.wheel = null;
+    this.turned = false; // main.js: the unit is drawn turned a quarter right (an upright phone)
   }
 
   attach(root, screenEl) {
@@ -77,7 +78,10 @@ export class Input {
     let pid = null, dir = null;
     const pick = (e) => {
       const r = wheel.getBoundingClientRect();
-      const dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+      let dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+      // Turned a quarter right, the unit's up is the page's right and its right the page's
+      // down: bring the touch back into the unit's own frame.
+      if (this.turned) [dx, dy] = [dy, -dx];
       if (Math.hypot(dx, dy) < r.width * 0.12) return dir; // over the middle: keep what's held
       return Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'RIGHT' : 'LEFT') : (dy > 0 ? 'DOWN' : 'UP');
     };

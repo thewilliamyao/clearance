@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#cfd2d6">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Clearance">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
@@ -16,11 +16,13 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Silkscreen&display=swap">
 <style>
   /* The back of a compact digicam: screen, control wheel with OK in the middle, SELECT and
-     the shutter. Phones held upright get the controls under the screen; held sideways (and
-     on a desktop) the screen sits on the left and the controls on the right, like the real
-     thing. main.js sizes the screen and the control cluster to fit. */
+     the shutter. It is always sideways, like the real thing: the screen on the left, the
+     controls on the right. A phone held upright gets the whole unit turned a quarter, so it
+     reads once the phone is turned left (main.js: .turned). main.js sizes the screen and the
+     control cluster to fit. */
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #0e0d11; }
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; overscroll-behavior: none; background: #0e0d11; }
+  body { position: relative; }
   /* No browser gestures anywhere: the page never scrolls, and a double tap or pinch must not
      zoom it (iOS ignores user-scalable=no). input.js also cancels quick second taps. */
   html, body, #device, #device * { touch-action: none; }
@@ -45,7 +47,10 @@
     --ch1: #fdfdfe; --ch2: #c4c8cd; --ch3: #8c9197;
     --ridge1: rgba(0,0,0,.2); --ridge2: rgba(255,255,255,.75);
     --hole: rgba(20,22,26,.7);
-    position: fixed; inset: 0; margin: auto;
+    /* In the page, not position: fixed, and sized by main.js. On iOS 26 and later a fixed
+       layer can be drawn in one place while touches are read in another, so the buttons
+       looked higher than where they answered. */
+    position: absolute; left: 0; top: 0;
     display: grid; gap: 8px 14px;
     padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
     background:
@@ -65,10 +70,16 @@
     --ridge1: rgba(0,0,0,.45); --ridge2: rgba(255,255,255,.12);
     --hole: rgba(0,0,0,.75);
   }
-  #device.port { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto minmax(0, 1fr); grid-template-areas: "plate" "lcd" "print" "pad"; }
-  #device.land { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; grid-template-areas: "lcd plate" "lcd pad" "lcd print"; }
+  #device { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; grid-template-areas: "lcd plate" "lcd pad" "lcd print"; }
+  /* Turned a quarter on an upright phone: the unit's top is the phone's right edge and its
+     left the phone's top, so each side keeps clear of the matching safe area. */
+  #device.turned {
+    transform-origin: 0 0;
+    padding: max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)) max(10px, env(safe-area-inset-top));
+  }
   /* Desktop and tablets: the whole camera on a dark table. */
   #device.framed {
+    inset: 0; margin: auto;
     width: max-content; height: max-content; padding: 20px 24px 18px; border-radius: 28px; gap: 10px 22px;
     box-shadow: 0 40px 80px rgba(0,0,0,.55), 0 10px 20px rgba(0,0,0,.35), inset 0 1px 0 var(--hi), inset 0 -2px 1px rgba(0,0,0,.25);
   }
@@ -118,9 +129,7 @@
   /* --- the controls ---------------------------------------------------------------------- */
   #pad { grid-area: pad; display: grid; place-items: center; min-width: 0; min-height: 0; }
   #padbox { position: relative; }
-  #cluster { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
-  .port #cluster { width: 340px; height: 196px; }
-  .land #cluster { width: 236px; height: 282px; }
+  #cluster { position: absolute; left: 0; top: 0; transform-origin: 0 0; width: 236px; height: 282px; }
   .lab { position: absolute; font-size: 8px; font-weight: 700; letter-spacing: .2em; text-align: center; pointer-events: none; white-space: nowrap; }
 
   /* Control wheel: a black 4-way dial in a chrome bezel, OK in the middle. */
@@ -185,26 +194,17 @@
   }
   #shutter.is-pressed::after { transform: translateY(2px) scale(.96); filter: brightness(.86); box-shadow: 0 0 1px rgba(0,0,0,.5), inset 0 -1px 3px rgba(0,0,0,.4); }
 
-  .grip { position: absolute; border-radius: 4px; background: repeating-linear-gradient(90deg, var(--ridge1) 0 1px, var(--ridge2) 1px 2px, transparent 2px 6px); }
-  .land .grip { background: repeating-linear-gradient(0deg, var(--ridge1) 0 1px, var(--ridge2) 1px 2px, transparent 2px 6px); }
+  .grip { position: absolute; border-radius: 4px; background: repeating-linear-gradient(0deg, var(--ridge1) 0 1px, var(--ridge2) 1px 2px, transparent 2px 6px); }
   .speaker { position: absolute; background: radial-gradient(circle, var(--hole) 0 1.2px, transparent 1.6px) 0 0 / 6px 5px; }
 
-  /* Portrait: SELECT, the wheel, the shutter across the bottom. */
-  .port #select { left: 16px; top: 52px; }
-  .port .lab.sel { left: 16px; top: 84px; width: 58px; }
-  .port #wheel { left: 90px; top: 14px; }
-  .port #shutter { left: 260px; top: 30px; }
-  .port .lab.sh { left: 260px; top: 116px; width: 78px; }
-  .port .speaker { left: 22px; top: 130px; width: 46px; height: 25px; }
-  .port .grip { left: 270px; top: 142px; width: 58px; height: 30px; }
-  /* Sideways: SELECT and the shutter above the wheel, grip at the edge. */
-  .land #select { left: 10px; top: 30px; }
-  .land .lab.sel { left: 10px; top: 62px; width: 58px; }
-  .land #shutter { left: 150px; top: 6px; }
-  .land .lab.sh { left: 150px; top: 92px; width: 78px; }
-  .land .speaker { left: 16px; top: 84px; width: 46px; height: 16px; }
-  .land #wheel { left: 34px; top: 112px; }
-  .land .grip { left: 212px; top: 146px; width: 16px; height: 96px; }
+  /* SELECT and the shutter above the wheel, the grip at the edge. */
+  #cluster #select { left: 10px; top: 30px; }
+  #cluster .lab.sel { left: 10px; top: 62px; width: 58px; }
+  #cluster #shutter { left: 150px; top: 6px; }
+  #cluster .lab.sh { left: 150px; top: 92px; width: 78px; }
+  #cluster .speaker { left: 16px; top: 84px; width: 46px; height: 16px; }
+  #cluster #wheel { left: 34px; top: 112px; }
+  #cluster .grip { left: 212px; top: 146px; width: 16px; height: 96px; }
 
   #keys { display: none; position: fixed; left: 0; right: 0; bottom: 14px; text-align: center; font: 8px/1 'Silkscreen', monospace; letter-spacing: .12em; color: #6d6874; }
   @media (hover: hover) and (pointer: fine) { body.framed #keys { display: block; } }
@@ -213,7 +213,7 @@
 </style>
 </head>
 <body>
-<div id="device" class="port" data-body="silver">
+<div id="device" data-body="silver">
   <div id="plate"><span id="logo">OCR-7</span><span id="model">FIELD RECORDER</span><span class="grow"></span><span id="rec">REC<span id="led"></span></span><span class="grille"></span></div>
   <div id="lcd"><div id="bezel"><canvas id="screen" width="320" height="240" aria-label="Camera screen"></canvas></div></div>
   <div id="print">

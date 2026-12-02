@@ -3,8 +3,8 @@
   "short_name": "Clearance",
   "description": "OCR-7 field recorder: a surveillance camera game.",
   "start_url": "./",
-  "display": "fullscreen",
-  "orientation": "any",
+  "display": "standalone",
+  "orientation": "landscape",
   "background_color": "#1c1a20",
   "theme_color": "#cfd2d6",
   "icons": [

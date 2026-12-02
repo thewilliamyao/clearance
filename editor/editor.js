@@ -14,7 +14,8 @@ import { DAYS, LAST_DAY, shiftLine, shownBy } from '../src/game/days.js';
 import { REQUESTS, KINDS, THINGS, COLORS, WORD_RULES, NOT_LIKE } from '../src/game/requests.js';
 import { MODULES, MODULE_ORDER } from '../src/vision/modules.js';
 import { SENSORS, TONES, LENSES, FILMS } from '../src/game/tiers.js';
-import { wrapText, textWidth, fitText } from '../src/engine/font.js';
+import { wrapText, textWidth, fitText, LINE_H } from '../src/engine/font.js';
+import { orderFilmY, orderSpare } from '../src/game/screens.js';
 import { seal } from '../src/game/ui.js';
 
 const DRAFT_KEY = 'clearance.controller.draft';
@@ -163,7 +164,7 @@ async function boot() {
   } catch { /* nothing kept */ }
   if (app.mode === 'github' && app.loadError) app.banners.unshift({ cls: 'bad', text: `Couldn't read ${gh.REPO_LABEL} from GitHub (${app.loadError}). This shows the copy the game has; saving is off until the page is reloaded.` });
   else if (app.mode === 'github' && !app.writable) app.banners.unshift(signInBanner());
-  else if (!app.writable) app.banners.unshift({ cls: 'info', text: 'Read-only here: saving needs the controller opened from python3 surveillance-cam/serve.py on this computer (http://localhost:8077/editor/). You can still edit and download edits.json.' });
+  else if (!app.writable) app.banners.unshift({ cls: 'info', text: 'Read-only here: saving needs the controller opened from python3 serve.py on this computer (http://localhost:8077/editor/). You can still edit and download edits.json.' });
   addEventListener('hashchange', () => render());
   addEventListener('beforeunload', (e) => { if (dirty()) { e.preventDefault(); e.returnValue = ''; } });
   addEventListener('keydown', onKey);
@@ -325,7 +326,7 @@ function download() {
   const blob = new Blob([app.draft.text()], { type: 'application/json' });
   const a = h('a', { href: URL.createObjectURL(blob), download: 'edits.json' });
   document.body.append(a); a.click(); a.remove();
-  toast('Downloaded edits.json: put it in surveillance-cam/content/.');
+  toast('Downloaded edits.json: put it in content/ in the Clearance repo.');
 }
 
 // TRY: the game with this page's changes, a fresh Recorder on shift n, in a save of its own.
@@ -463,7 +464,7 @@ function goTo(hash, selector) {
 
 // --- screen previews -----------------------------------------------------------------------
 const sampleWording = (n) => { const o = DAYS[n - 1].pick[0]; return o && REQUESTS[o[0]] ? fill(REQUESTS[o[0]].text, { NO: '012' }) : 'SOMETHING RED'; };
-// The question in the YOU SURE? preview: the one last typed in, else shift 5's first.
+// The question in the ARE YOU SURE? preview: the one last typed in, else shift 5's first.
 const sampleAsk = () => {
   const k = (app.focusAsk && REQUESTS[app.focusAsk]) ? app.focusAsk : DAYS[4].pick.flat().find((x) => REQUESTS[x] && REQUESTS[x].word) || 'sadness';
   return fill(app.draft.quest(k).ask || '');
@@ -476,7 +477,7 @@ const TABS = {
   viewfinder: ['Viewfinder', (n) => SCREENS.viewfinder(n, app.seed)],
   quota: ['Quota bubble', (n) => SCREENS.quotaBubble(n, app.seed)],
   film: ['Film bubble', (n) => SCREENS.filmBubble(n, app.seed)],
-  ask: ['YOU SURE?', () => SCREENS.ask(5, 0, sampleAsk())],
+  ask: ['ARE YOU SURE?', () => SCREENS.ask(5, 0, sampleAsk())],
   filed: ['FILED', (n) => SCREENS.filed(n, 0, sampleWording(n), 33)],
   notFiled: ['NOT FILED', (n) => SCREENS.notFiled(n, 0, sampleWhy())],
   menu: ['Menu', (n) => SCREENS.menu(n)],
@@ -527,7 +528,7 @@ function fitMessage(m, fit, text) {
   if (m.over && !fit.lines) return { cls: 'warn', text: 'One line only here: the line break shows as a gap' };
   if (m.wide && fit.cut) return { cls: 'warn', text: `${m.wide} px too long here: the unit cuts it with …` };
   if (m.wide) return { cls: 'bad', text: `${m.wide} px too wide${fit.lines ? ' (one word is longer than the box)' : ''}: it runs over` };
-  const spare = fit.lines ? `${fit.lines - m.n} spare ${fit.lines - m.n === 1 ? 'line' : 'lines'}` : `${fit.w - Math.max(...m.rows.map((r) => textWidth(r, fit.scale || 1)))} px spare`;
+  const spare = fit.lines ? `${fit.lines - m.n} spare ${fit.lines - m.n === 1 ? 'line' : 'lines'}` : `${fit.w - Math.max(...m.rows.map((r) => textWidth(r, fit.scale || 1, fit.font)))} px spare`;
   return { cls: 'ok', text: `✓ fits · ${spare}` };
 }
 function textProblems(key, raw, allowed) {
@@ -579,15 +580,15 @@ function lineField(key) {
 }
 
 // --- shift pages ---------------------------------------------------------------------------
-// Where the film line lands on the work order (it must stay above ● ACCEPT ORDER at y 222).
+// Where the film line lands on the work order (it must stay above ● ACCEPT ORDER), measured
+// with the work order's own layout (screens.js).
 function orderRoom(n) {
   const d = DAYS[n - 1];
   const L = wrapText(shiftLine(d, 'memo'), 284).length;
-  const note = shiftLine(d, 'issueNote') ? 13 : 0;
   const M = wrapText(t('order.modules', { LIST: d.modules.map((id) => MODULES[id].name).join(' · ') }), 284).length;
   const R = shownBy(d);
-  const filmY = 65 + 9 * L + 9 * M + 11 * R + note;
-  return { L, R, filmY, spare: 213 - filmY };
+  const filmY = orderFilmY(L, !!shiftLine(d, 'issueNote'), M, R);
+  return { L, R, filmY, spare: orderSpare(filmY) };
 }
 function issued(n) {
   const iss = DEFAULTS.shifts[n - 1].issue || {};
@@ -631,10 +632,10 @@ function shiftPage(n) {
     const p = textProblems('', raw, ['RECORDER', 'UNIT']);
     const secs = (shiftLine(DAYS[n - 1], 'memo').length / 70).toFixed(1);
     if (p.length) { memoMsg.className = 'msg bad'; memoMsg.textContent = p.map((x) => x.text).join(' · '); return; }
-    memoMsg.className = `msg ${r.spare < 0 ? 'bad' : r.spare < 9 ? 'warn' : 'ok'}`;
+    memoMsg.className = `msg ${r.spare < 0 ? 'bad' : r.spare < LINE_H ? 'warn' : 'ok'}`;
     memoMsg.textContent = r.spare < 0
       ? `${r.L} lines: with ${plural(r.R, 'request')} the work order runs ${-r.spare} px into ● ACCEPT ORDER. Shorten it, or take a slot out.`
-      : `${r.L} lines · ${r.spare >= 9 ? `room for ${Math.floor(r.spare / 9)} more` : 'just fits'} with ${plural(r.R, 'request')} · types out in ${secs} s`;
+      : `${r.L} lines · ${r.spare >= LINE_H ? `room for ${Math.floor(r.spare / LINE_H)} more` : 'just fits'} with ${plural(r.R, 'request')} · types out in ${secs} s`;
   });
   const note = capsInput(h('input', { class: 't', type: 'text', id: `shift-${n}-issueNote`, value: s.issueNote || '', placeholder: 'none', spellcheck: 'false' }), (v) => change(`shift:${n}:issueNote`, () => app.draft.setShift(n, 'issueNote', v)));
   const noteMsg = h('span', { class: 'msg' });
@@ -663,7 +664,7 @@ function shiftPage(n) {
   const lines = Object.keys(LINES).filter((k) => LINES[k].shift === n);
   const linesCard = lines.length ? h('div', { class: 'card' },
     h('h2', null, 'LINES THAT ONLY SHOW ON THIS SHIFT'),
-    h('p', { class: 'hint' }, n === 7 ? 'The hints for THE RECORDER and the ending it leads to.' : n === 5 ? 'The bubble INTENT puts up the first time a request is shot.' : 'Shown once, the first time in the field.'),
+    h('p', { class: 'hint' }, n === 7 ? 'The hints for THE RECORDER and the ending it leads to.' : n === 5 ? 'The ARE YOU SURE? bubble after every photo for a request: YES files it, NO lets the Recorder take another.' : 'Shown once, the first time in the field.'),
     lines.map(lineField)) : null;
 
   const tabs = ['order', 'viewfinder', ...(n === 5 ? ['ask'] : []), 'quota', 'report', ...(n === LAST_DAY ? ['endFiled', 'endRevoked'] : [])];
@@ -838,7 +839,7 @@ function questBody(key, shift) {
     ask.addEventListener('focus', () => { app.focusAsk = key; refresh(); });
     const label = capsInput(h('input', { class: 't', type: 'text', id: `q-${key}-label`, value: q.label || '', spellcheck: 'false' }), (v) => change(`q:${key}:label`, () => app.draft.setQuest(key, 'label', v)));
     body.append(
-      fieldWrap('ask', 'Question', 'INTENT asks it in the YOU SURE? bubble the first time this request is shot (172 px wide).', ask,
+      fieldWrap('ask', 'Question', 'Asked after every photo for this request: YES files it, NO lets the Recorder take another (172 px wide).', ask,
         h('div', { class: 'foot' }, ...preview(() => app.draft.quest(key).ask || '', { w: 172, lines: 6 }), h('span', { style: 'flex:1' }), resetBtn('ask'))),
       fieldWrap('label', 'Label', q.custom ? 'What the Recorder files them as: the tag on the photo, and what later photos that look like it get called. (New labels stay on the phone: the shared index only takes its ten.)' : 'What the Recorder files them as: the tag on the photo, what later photos get called, and the shelf in the shared index.', label,
         h('div', { class: 'foot' }, ...preview(() => app.draft.quest(key).label || '', { w: 120 }), h('span', { style: 'flex:1' }), resetBtn('label'))),
@@ -955,12 +956,12 @@ function newQuest({ shift = null, onCreate = null } = {}) {
   const short = capsInput(h('input', { class: 't', type: 'text', placeholder: 'optional: shorter, for the viewfinder', spellcheck: 'false' }), (v) => { q.short = v; check(); });
   const merit = h('input', { class: 't num', type: 'number', min: 0, max: 999, value: 25 });
   merit.addEventListener('input', () => { q.merit = Math.round(Number(merit.value)); check(); });
-  const label = capsInput(h('input', { class: 't', type: 'text', placeholder: 'e.g. DANGEROUS', spellcheck: 'false' }), (v) => { q.label = v; if (!askTouched) { q.ask = v ? `OH, SO THAT'S ${v}?` : ''; ask.value = q.ask; } check(); });
+  const label = capsInput(h('input', { class: 't', type: 'text', placeholder: 'e.g. DANGEROUS', spellcheck: 'false' }), (v) => { q.label = v; if (!askTouched) { q.ask = v ? `ARE YOU SURE THIS IS ${v}?` : ''; ask.value = q.ask; } check(); });
   let askTouched = false;
-  const ask = capsInput(h('input', { class: 't', type: 'text', placeholder: "OH, SO THAT'S …?", spellcheck: 'false' }), (v) => { askTouched = true; q.ask = v; check(); });
+  const ask = capsInput(h('input', { class: 't', type: 'text', placeholder: 'ARE YOU SURE THIS IS …?', spellcheck: 'false' }), (v) => { askTouched = true; q.ask = v; check(); });
   const wordBox = h('div', null,
     h('div', { class: 'field' }, h('div', { class: 'fl' }, h('span', { class: 'lab' }, 'Label'), h('span', { class: 'where' }, 'What the Recorder files them as, and what later look-alikes get called.')), label),
-    h('div', { class: 'field' }, h('div', { class: 'fl' }, h('span', { class: 'lab' }, 'Question'), h('span', { class: 'where' }, 'INTENT asks it the first time (YOU SURE?).')), ask));
+    h('div', { class: 'field' }, h('div', { class: 'fl' }, h('span', { class: 'lab' }, 'Question'), h('span', { class: 'where' }, 'Asked after every photo (YES files it).')), ask));
   const candidate = () => {
     const c = { kind: q.kind, text: q.text, short: q.short || undefined, merit: q.merit };
     if (q.kind === 'things' || q.kind === 'with') { c.things = q.things; if (q.word) c.word = q.word; if (q.kind === 'things') c.min = q.min; }
