@@ -54,6 +54,8 @@ FILM is scarce: 6 exposures to start (FILM II to IV: 9, 12, 18), shown as left/m
 
 ## The seven shifts
 
+Shift 4 (SENTIMENT) is skipped for now (since Dec 2): the game goes from CENSUS straight to PROFILE and numbers the shifts 1 to 6 on the unit. Its module and TONE III arrive with PROFILE. DEV: JUMP TO SHIFT and the controller's TRY still play it (`skip` in `src/game/days.js`).
+
 | Shift | Installs | Model | Asks for | Office issues |
 |---|---|---|---|---|
 | 1 ORIENTATION | CHROMA, FORM | none (plain code) | something red/blue/green/yellow, a rectangle, a circle, a source of light, NOTHING | |

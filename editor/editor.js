@@ -10,7 +10,7 @@ import * as gh from './github.js';
 import { SCREENS, lineCanvas, missingGlyphs, P, Raster, css } from './preview.js';
 import { DEFAULTS, applyContent, checkQuest, TRY_KEY, CONTENT_VERSION } from '../src/game/content.js';
 import { GROUPS, LINES, TEXT, placeholders, fill, t } from '../src/game/text.js';
-import { DAYS, LAST_DAY, shiftLine, shownBy } from '../src/game/days.js';
+import { DAYS, LAST_DAY, shiftLine, shownBy, shiftNo, shiftCount } from '../src/game/days.js';
 import { REQUESTS, KINDS, THINGS, COLORS, WORD_RULES, NOT_LIKE } from '../src/game/requests.js';
 import { MODULES, MODULE_ORDER } from '../src/vision/modules.js';
 import { SENSORS, TONES, LENSES, FILMS } from '../src/game/tiers.js';
@@ -403,7 +403,7 @@ function nav() {
   for (let n = 1; n <= LAST_DAY; n++) {
     const s = app.draft.shift(n);
     const edited = app.draft.shiftChanged(n) || s.pick.flat().some((k) => app.draft.questChanged(k)) || Object.keys(LINES).some((k) => LINES[k].shift === n && app.draft.lineChanged(k));
-    add(`#shift/${n}`, [h('span', { class: 'n' }, n), h('span', { class: 'nm' }, fill(s.code)), edited ? h('span', { class: 'dot', title: 'edited' }) : null]);
+    add(`#shift/${n}`, [h('span', { class: 'n' }, n), h('span', { class: 'nm' }, fill(s.code) + (DAYS[n - 1].skip ? ' (SKIPPED)' : '')), edited ? h('span', { class: 'dot', title: 'edited' }) : null]);
   }
   links.push(h('h4', null, 'REQUESTS'));
   const custom = app.draft.customKeys().length;
@@ -420,7 +420,7 @@ function nav() {
   // Phones: the same list as a menu.
   const sel = $('#navsel');
   const opts = [];
-  for (let n = 1; n <= LAST_DAY; n++) opts.push([`#shift/${n}`, `Shift ${n} · ${fill(app.draft.shift(n).code)}`]);
+  for (let n = 1; n <= LAST_DAY; n++) opts.push([`#shift/${n}`, `Shift ${n} · ${fill(app.draft.shift(n).code)}${DAYS[n - 1].skip ? ' (skipped)' : ''}`]);
   opts.push(['#requests', 'Every request']);
   for (const g of GROUPS) opts.push([`#words/${g.id}`, `Words · ${g.name}`]);
   opts.push(['#changes', `All changes (${changes})`]);
@@ -618,7 +618,7 @@ function shiftPage(n) {
   const code = capsInput(h('input', { class: 't', type: 'text', id: `shift-${n}-code`, value: s.code, spellcheck: 'false' }), (v) => change(`shift:${n}:code`, () => app.draft.setShift(n, 'code', v)));
   const codeMsg = h('span', { class: 'msg' });
   live(() => {
-    const line = t('order.title', { SHIFT: n, SHIFTS: LAST_DAY, NAME: shiftLine(DAYS[n - 1], 'code') });
+    const line = t('order.title', { SHIFT: shiftNo(n), SHIFTS: shiftCount(), NAME: shiftLine(DAYS[n - 1], 'code') });
     const over = textWidth(line) - LINES['order.title'].fit.w;
     const p = textProblems('', app.draft.shift(n).code, ['RECORDER', 'UNIT']);
     codeMsg.className = `msg ${over > 0 || p.length ? 'bad' : 'ok'}`;
@@ -681,7 +681,7 @@ function shiftPage(n) {
       h('span', { class: 'msg', style: 'color:var(--mid)' }, 'A fresh Recorder in a test save; your real game is untouched.')));
 
   return h('div', null, head,
-    h('p', { class: 'lede' }, n === 6 ? 'Shift 6 asks about earlier photos. A fresh Recorder (TRY) has none, so the game swaps those requests for shift 5 ones, as it does for any Recorder without them.' : n === LAST_DAY ? 'THE RECORDER stays on this shift: filing it is how the game ends.' : ''),
+    h('p', { class: 'lede' }, DAYS[n - 1].skip ? `Skipped for now (since Dec 2): the game goes from shift ${n - 1} straight to shift ${n + 1}, and the Recorder sees the shifts numbered without this one. TRY still plays it.` : n === 6 ? 'Shift 6 asks about earlier photos. A fresh Recorder (TRY) has none, so the game swaps those requests for shift 5 ones, as it does for any Recorder without them.' : n === LAST_DAY ? 'THE RECORDER stays on this shift: filing it is how the game ends.' : ''),
     h('div', { class: 'cols' }, h('div', null, order, poolEditor(n), quests, linesCard), side));
 }
 

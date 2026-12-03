@@ -1,7 +1,7 @@
 // Game-logic tests: shifts, work orders, judging, prompt embeddings.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { DAYS, makeOrder, seeded, issuedBy, shownBy } from '../../src/game/days.js';
+import { DAYS, makeOrder, seeded, issuedBy, shownBy, isPlayed, nextDay, shiftNo, shiftCount, LAST_DAY } from '../../src/game/days.js';
 import { REQUESTS, judgeSelected, requestText, learnedFrom, LEARNED_LABEL, ASK } from '../../src/game/requests.js';
 import { rankIn } from '../../src/vision/clip.js';
 import { allPrompts, CONCEPTS } from '../../src/data/prompts.js';
@@ -25,6 +25,23 @@ export async function run(test) {
       const mod = REQUESTS[k].mod;
       assert.ok(d.modules.includes(mod), `shift ${d.n} asks ${k} but has no ${mod}`);
     }
+  });
+  await test('a skipped shift is stepped over and the rest are numbered without it', () => {
+    // Shift 4 since Dec 2 (William: "skip shift 4 for this demo today").
+    assert.ok(DAYS[3].skip && !isPlayed(DAYS[3]));
+    assert.equal(nextDay(3), 5);
+    assert.equal(nextDay(1), 2);
+    assert.equal(nextDay(LAST_DAY), LAST_DAY);
+    assert.deepEqual(DAYS.map((d) => shiftNo(d.n)), [1, 2, 3, 3, 4, 5, 6]);
+    assert.equal(shiftCount(), 6);
+    // What it would have issued still arrives: TONE III by the next shift.
+    assert.ok(issuedBy(5).tone >= 2 && issuedBy(5).sensor >= 3);
+    // Its module comes with the next shift's list.
+    for (const m of DAYS[3].modules) assert.ok(DAYS[4].modules.includes(m), `shift 5 lacks ${m}`);
+    // The first and the last shift are always played, whatever is marked.
+    const keep = [DAYS[0].skip, DAYS[LAST_DAY - 1].skip];
+    DAYS[0].skip = true; DAYS[LAST_DAY - 1].skip = true;
+    try { assert.ok(isPlayed(DAYS[0]) && isPlayed(DAYS[LAST_DAY - 1])); } finally { [DAYS[0].skip, DAYS[LAST_DAY - 1].skip] = keep; }
   });
   await test('memos fit the work order', () => {
     for (const d of DAYS) assert.ok(wrapText(d.memo, 284).length <= 6, `shift ${d.n} memo too long`);

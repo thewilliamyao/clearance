@@ -4,7 +4,7 @@ import { THEMES } from '../engine/palette.js';
 import { fitText } from '../engine/font.js';
 import { desk, paper, rule, seal, header, stamp, list, notice, bar, dim, hints, drawText, textWidth, wrapText, LINE_H, GLYPH_H, ROW, BAR_H, TAG_H, HEADER_H } from './ui.js';
 import { SENSORS, TONES, LENSES, FILMS } from './tiers.js';
-import { LAST_DAY, shiftLine } from './days.js';
+import { DAYS, LAST_DAY, shiftLine, shiftNo, shiftCount, nextDay, isPlayed } from './days.js';
 import { REQUESTS, requestText, requestShort, lookFor, liveNeed, LEARNED_LABEL } from './requests.js';
 import { t } from './text.js';
 import { heading, printColors, dayText, indexNo, PRINT_W, PRINT_H } from './shared-index.js';
@@ -63,7 +63,7 @@ export class Title {
   makeItems() {
     const s = this.g.save, items = [];
     if (s.phase === 'ended') items.push({ id: 'again', label: t('title.again') });
-    else items.push({ id: 'go', label: s.phase === 'new' ? t('title.report') : t('title.resume', { SHIFT: s.day }) });
+    else items.push({ id: 'go', label: s.phase === 'new' ? t('title.report') : t('title.resume', { SHIFT: shiftNo(s.day) }) });
     if (s.phase !== 'new' && s.phase !== 'ended') items.push({ id: 'again', label: t('title.newRecorder') });
     items.push({ id: 'lab', label: t('menu.lab') });
     if (this.g.index.connected) items.push({ id: 'index', label: t('menu.index') }); // once the shared index exists
@@ -170,7 +170,7 @@ export class Order {
     desk(scr, P);
     paper(scr, 10, 6, 300, 228, P);
     const full = shiftLine(d, 'memo'), note = shiftLine(d, 'issueNote');
-    header(scr, 16, 10, 288, t('order.title', { SHIFT: d.n, SHIFTS: LAST_DAY, NAME: shiftLine(d, 'code') }), P);
+    header(scr, 16, 10, 288, t('order.title', { SHIFT: shiftNo(d.n), SHIFTS: shiftCount(), NAME: shiftLine(d, 'code') }), P);
     let y = ORDER.top;
     const memo = full.slice(0, this.chars());
     for (const l of wrapText(memo, 284)) { drawText(scr, l, 18, y, P.ink); y += LINE_H; }
@@ -696,7 +696,7 @@ export class Menu {
     scr.restore(); dim(scr, P);
     const w = 200, h = this.items.length * ROW + 28, x = (W - w) / 2, y = (H - h) / 2;
     paper(scr, x, y, w, h, P);
-    drawText(scr, t('menu.header', { SHIFT: g.day, NAME: shiftLine(g.dayDef, 'code') }), x + 8, y + 6, P.ink);
+    drawText(scr, t('menu.header', { SHIFT: shiftNo(g.day), NAME: shiftLine(g.dayDef, 'code') }), x + 8, y + 6, P.ink);
     rule(scr, x + 4, x + w - 4, y + GLYPH_H + 9, P);
     list(scr, this.items, this.sel, x + 2, y + GLYPH_H + 15, w - 4, P, ROW);
   }
@@ -810,7 +810,7 @@ export class Report {
     const g = this.g, scr = g.scr, P = g.P, o = this.o, d = g.dayDef;
     desk(scr, P);
     paper(scr, 10, 6, 300, 228, P);
-    header(scr, 16, 10, 288, t('report.title', { SHIFT: d.n, NAME: shiftLine(d, 'code') }), P, t('global.recorderLine'));
+    header(scr, 16, 10, 288, t('report.title', { SHIFT: shiftNo(d.n), NAME: shiftLine(d, 'code') }), P, t('global.recorderLine'));
     let y = 10 + HEADER_H + 7;
     for (const r of o.requests) {
       drawText(scr, r.done ? '✓' : '×', 20, y, r.done ? P.ink : P.mid);
@@ -866,7 +866,7 @@ export class Shop {
     rows.forEach((r, k) => {
       const on = k === this.sel;
       if (r.begin) {
-        const label = g.day >= LAST_DAY ? t('shop.done') : t('shop.begin', { NEXT: g.day + 1 });
+        const label = g.day >= LAST_DAY ? t('shop.done') : t('shop.begin', { NEXT: shiftNo(nextDay(g.day)) });
         y += 4;
         if (on) scr.rect(12, y - 3, 164, GLYPH_H + 6, P.ink);
         drawText(scr, label, 18, y, on ? P.paper : P.ink);
@@ -929,7 +929,7 @@ export class Settings {
       { id: 'facing', label: t('settings.camera'), value: s.facing === 'user' ? t('settings.front') : t('settings.rear') },
       { id: 'tap', label: t('settings.tap'), value: onOff(s.tapShoot) },
       ...(g.index.connected ? [{ id: 'share', label: t('settings.share'), value: onOff(s.share) }] : []),
-      { id: 'jump', label: 'DEV: JUMP TO SHIFT', value: `◂ ${this.jump} ▸`, dim: true },
+      { id: 'jump', label: 'DEV: JUMP TO SHIFT', value: `◂ ${shiftNo(this.jump)} ▸`, dim: true },
       { id: 'unlock', label: 'DEV: UNLOCK EVERYTHING', value: g.save.dev.unlockAll ? 'ON' : 'OFF', dim: true },
       { id: 'models', label: 'DEV: DOWNLOAD ALL MODELS', value: loading.length ? `${MODULES[loading[0]].name} ${Math.round(g.modules.st[loading[0]].progress * 100)}%` : `${nReady}/4 READY`, dim: true },
       ...(g.touchTest ? [{ id: 'touch', label: 'DEV: TOUCH TEST', value: g.touchTest.on ? 'ON' : 'OFF', dim: true }] : []),
@@ -959,8 +959,11 @@ export class Settings {
       });
     }
     else if (id === 'jump') {
-      if (dir) this.jump = Math.max(1, Math.min(LAST_DAY, this.jump + dir));
-      else { g.jumpTo(this.jump); g.toast(`NOW ON SHIFT ${this.jump}`); return g.go('order'); }
+      if (dir) { // the shifts the game plays, numbered as the Recorder sees them (a skipped one is passed over)
+        let k = this.jump + dir;
+        while (k > 1 && k < LAST_DAY && !isPlayed(DAYS[k - 1])) k += dir;
+        this.jump = Math.max(1, Math.min(LAST_DAY, k));
+      } else { g.jumpTo(this.jump); g.toast(`NOW ON SHIFT ${shiftNo(this.jump)}`); return g.go('order'); }
     } else if (id === 'unlock') g.save.dev.unlockAll = !g.save.dev.unlockAll;
     else if (id === 'models') ['objects', 'faces', 'affect', 'intent'].forEach((m) => g.modules.ensure(m));
     else if (id === 'touch') g.touchTest.toggle();

@@ -253,6 +253,54 @@ const upright = { viewport: { width: 390, height: 664 }, deviceScaleFactor: 2, i
   await ctx.close();
 }
 
+// Shift 4 is skipped (Dec 2): BEGIN SHIFT on shift 3's requisitions goes on to PROFILE, which
+// reads SHIFT 4 OF 6, and a game left on shift 4 goes on to PROFILE with a fresh work order.
+{
+  const ctx = await browser.newContext({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => fail(`skipped shift: ${e.message}`));
+  await fixture(page);
+  await page.goto(`${BASE}?${withImage}`);
+  await page.evaluate(() => { localStorage.clear(); });
+  await page.reload();
+  await page.waitForFunction(() => window.__clearance && window.__clearance.camera.ready, null, { timeout: 15000 });
+  const words = () => page.evaluate(async () => {
+    const g = window.__clearance.game;
+    const days = await import(new URL('src/game/days.js', location.href).href);
+    const text = await import(new URL('src/game/text.js', location.href).href);
+    return {
+      state: g.stateName, day: g.day, phase: g.save.phase, orderDay: g.order && g.order.day,
+      begin: text.t('shop.begin', { NEXT: days.shiftNo(days.nextDay(g.day)) }),
+      title: text.t('order.title', { SHIFT: days.shiftNo(g.day), SHIFTS: days.shiftCount(), NAME: days.shiftLine(g.dayDef, 'code') }),
+    };
+  });
+  await page.evaluate(() => {
+    const g = window.__clearance.game;
+    g.jumpTo(3); g.save.phase = 'field'; g.closeShift(); g.save.phase = 'shop'; g.go('shop');
+    const shop = g.screens.shop; shop.sel = shop.rows().length - 1; // BEGIN SHIFT
+  });
+  const shop = await words();
+  await page.waitForTimeout(300);
+  await page.evaluate(() => window.__clearance.press('OK'));
+  await page.waitForTimeout(600);
+  const next = await words();
+  await page.screenshot({ path: path.join(OUT, 'skip-order.png') });
+  if (shop.begin !== 'BEGIN SHIFT 4 ▸') fail(`shift 3's requisitions say "${shop.begin}", wanted BEGIN SHIFT 4 ▸`);
+  if (next.state !== 'order' || next.day !== 5) fail(`BEGIN SHIFT after shift 3 went to ${next.state} on shift ${next.day}, wanted the work order of shift 5`);
+  if (!next.title.startsWith('WORK ORDER · SHIFT 4 OF 6 · PROFILE')) fail(`PROFILE's work order reads "${next.title}"`);
+  await page.evaluate(() => {
+    const s = JSON.parse(localStorage.getItem('clearance.save.v1'));
+    s.day = 4; s.phase = 'field'; s.order.day = 4;
+    localStorage.setItem('clearance.save.v1', JSON.stringify(s));
+  });
+  await page.reload();
+  await page.waitForFunction(() => window.__clearance && window.__clearance.camera.ready, null, { timeout: 15000 });
+  const moved = await words();
+  if (moved.day !== 5 || moved.phase !== 'order' || moved.orderDay !== 5) fail(`a game left on shift 4 is on shift ${moved.day} (${moved.phase}, order for ${moved.orderDay}), wanted a new work order on 5`);
+  console.log(`skipped shift          after shift 3: "${shop.begin}" → "${next.title}"; a game left on shift 4 → shift ${moved.day} ${moved.phase}`);
+  await ctx.close();
+}
+
 console.log(errors.length ? `\n${errors.length} PROBLEMS` : '\ncontrols ok');
 await Promise.race([browser.close(), new Promise((r) => setTimeout(r, 3000))]);
 process.exit(errors.length ? 1 : 0);

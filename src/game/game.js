@@ -3,7 +3,7 @@ import { W, H } from '../engine/screen.js';
 import { THEMES, themeColors, STAMP } from '../engine/palette.js';
 import { Developer } from '../engine/develop.js';
 import { SENSORS, TONES, LENSES, FILMS, SENSOR_BONUS } from './tiers.js';
-import { DAYS, LAST_DAY, issuedBy, makeOrder, seeded } from './days.js';
+import { DAYS, LAST_DAY, issuedBy, makeOrder, seeded, isPlayed, nextDay, shiftNo } from './days.js';
 import { REQUESTS, judgeSelected, requestText, learnedFrom, LEARNED_LABEL } from './requests.js';
 import { loadSave, writeSave, defaultSave, PhotoStore, TRY_SAVE, TRY_DB } from './save.js';
 import { Modules } from '../vision/modules.js';
@@ -36,6 +36,7 @@ export class Game {
     this.save = trial ? this.trialSave(trial.shift) : loadSave();
     this.dropUnknownRequests();
     this.fillFilmMax();
+    if (!trial) this.stepOverSkipped();
     this.sfx.on = this.save.settings.sound;
     this.index = new SharedIndex(this);
     this.indexPrint = null; // the last capture's 40x30 two-tone bits, while it's being judged
@@ -123,6 +124,16 @@ export class Game {
     this.persist();
   }
 
+  // A game left on a shift that's now skipped (shift 4 since Dec 2) goes on to the next shift
+  // with a fresh work order; its exposures and merit stay. A finished shift (report,
+  // requisitions) just carries on: BEGIN SHIFT steps over the skipped one.
+  stepOverSkipped() {
+    const s = this.save;
+    if (isPlayed(DAYS[s.day - 1]) || (s.phase !== 'order' && s.phase !== 'field')) return;
+    s.day = nextDay(s.day);
+    this.startShift();
+  }
+
   // Continue wherever the save left off (the camera has to be running first).
   async resume() {
     this.save.settings.hud = 0; // OK in the viewfinder hides the bottom bar; a resumed game shows it again
@@ -187,7 +198,7 @@ export class Game {
   installModules() {
     const now = this.enabledModules();
     for (const id of now) this.modules.ensure(id);
-    const next = DAYS[this.save.day] && DAYS[this.save.day].modules;
+    const nd = nextDay(this.save.day), next = nd !== this.save.day && DAYS[nd - 1].modules;
     if (next) setTimeout(() => next.forEach((id) => this.modules.ensure(id)), 8000);
   }
 
@@ -370,7 +381,7 @@ export class Game {
   }
 
   nextShift() {
-    this.save.day = Math.min(LAST_DAY, this.save.day + 1);
+    this.save.day = nextDay(this.save.day); // steps over a skipped shift
     this.startShift();
   }
 
@@ -393,7 +404,7 @@ function readout(A, photo) {
   const lines = [];
   const d = new Date(photo.time);
   const hh = String(d.getHours()).padStart(2, '0'), mm = String(d.getMinutes()).padStart(2, '0');
-  lines.push(`EXPOSURE ${String(photo.id).padStart(3, '0')} · SHIFT ${photo.day} · ${hh}:${mm}`);
+  lines.push(`EXPOSURE ${String(photo.id).padStart(3, '0')} · SHIFT ${shiftNo(photo.day)} · ${hh}:${mm}`);
   const cs = Object.entries(A.cv.color.frac).filter(([k]) => !['white', 'gray', 'black'].includes(k)).sort((a, b) => b[1] - a[1]).filter(([, v]) => v > 0.03).slice(0, 2);
   const shape = A.cv.shapes[0];
   let l = 'CHROMA ' + (cs.length ? cs.map(([k, v]) => `${k.toUpperCase()} ${Math.round(v * 100)}%`).join(' ') : 'NONE');
