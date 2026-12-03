@@ -39,18 +39,22 @@ python3 serve.py --tunnel
 
 | Unit | Phone | Keyboard | Gamepad |
 |---|---|---|---|
-| SHUTTER | red button, or tap the screen | Space | R1 / R2 / X |
+| SHUTTER | the red button (a tap on the screen takes no photo) | Space | R1 / R2 / X |
 | D-pad | the control wheel (slide round it to roll from one direction to the next) | arrows or WASD | D-pad / stick |
 | OK (round) | OK, in the middle of the wheel | Enter or Z | A |
 | SELECT | the small ☰ key | Esc, Tab, Shift or X | Select / B |
 
 In the viewfinder the work order is a list in the top left corner: □ open, ▸ the request you're aiming at, ✓ filed (crossed off). ▴ ▾ moves the marker, ◂ ▸ zooms out and in like a W/T lever (once you have LENS II), OK hides and shows the bottom bar (FILM, MERIT, the modules; it comes back at every new shift and when a game is resumed) while the request list always stays, SELECT opens the menu (work order, archive, LAB, settings, end shift). The unit looks for one thing at a time: a photo is judged only for the marked request, and live tracking boxes only show what that request is about. For the plain-code requests (colours, shapes, light, NOTHING, symmetry) the unit runs the same check on the live picture four times a second: the line under the list says what it sees (`RED IN BRACKETS 5% · NEED 8%`, `✓ RECTANGLE .82 · SHOOT`), and a shape it finds is outlined in red.
 
-When the quota is met, the Office pops up a bubble: END SHIFT (with the 20% bonus) or KEEP SHOOTING. It asks again after each further filing; filing every request ends the shift on its own.
+When the quota is met, the Office pops up a bubble: END SHIFT (with the 20% bonus) or KEEP SHOOTING. It asks again after each further filing; filing every request ends the shift on its own. The shift report then carries a word of praise from the Office (one line per shift, `report.praise1-7`, editable in the controller).
+
+A tap on the screen counts on what's under the finger, never on whatever is highlighted (since the Dec 2 playtest, where tapping NO filed the photo and KEEP SHOOTING ended the shift): a bubble's or a question's button (YES / NO, END SHIFT / KEEP SHOOTING), a request in the list (aims at it), a row of a menu, the requisitions or the settings (one tap highlights it, the next chooses it), a photo in the archive or a print in the index. A tap anywhere else on a bubble or a question does nothing, and on the picture itself it takes no photo: only the shutter does. The shutter doesn't answer shift 5's ARE YOU SURE ...? either.
 
 <img src="docs/unit-phone.png" width="560" alt="The unit on a phone held sideways: the work order top left, FILM and MERIT along the bottom, the control wheel on the right">
 
-FILM is scarce: 6 exposures to start (FILM II to IV: 9, 12, 18), shown as left/max (FILM 04/06). After every photo the FILM box flashes white, or red once fewer are left than the open requests + 2; at 2 or less the number blinks red. The FILED and NOT FILED stamps are drawn half again as big as the other stamps.
+FILM is scarce: 6 exposures to start (FILM II to IV: 9, 12, 18), shown as left/max (FILM 04/06). After every photo the FILM box flashes white, or red once fewer are left than the open requests + 2; at 2 or less the number blinks red. With 2 frames left and again with the last one, short of the quota, the Office's bubble warns (FILM LOW, LAST FRAME: UNDERSTOOD), with the alarm, a long buzz and a red flash. **Running out of film short of the quota ends the game** (since Dec 3): NOTICE OF RECALL, the RECALLED stamp, and the unit's screen powers down; the title then offers BEGIN AGAIN. Out of film with the quota met ends the shift as before, and END SHIFT in the menu still ends a shift short of the quota with a citation instead. The FILED and NOT FILED stamps are drawn half again as big as the other stamps.
+
+Settings ▸ SCREEN shows the picture as another kind of panel would, to try hardware screens: COLOUR, GREY (a greyscale panel) or BLACK & WHITE (1-bit: ink black, paper white, the Office's red black, the tones between in a 4x4 ordered dither; dim text comes out as an even dot pattern). Only what's shown changes (`Screen.present` in `src/engine/screen.js`); photos and the index keep their colours. It took the place of TAP SCREEN TO SHOOT.
 
 ## The seven shifts
 

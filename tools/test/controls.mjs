@@ -10,6 +10,19 @@ import { chromium } from 'playwright';
 import { readFileSync, mkdirSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import zlib from 'node:zlib';
+
+// The one pixel of a 1x1 PNG screenshot (any row filter leaves a lone pixel as it is).
+function onePixel(png) {
+  const idat = [];
+  for (let o = 8; o < png.length;) {
+    const len = png.readUInt32BE(o), type = png.toString('ascii', o + 4, o + 8);
+    if (type === 'IDAT') idat.push(png.subarray(o + 8, o + 8 + len));
+    o += 12 + len;
+  }
+  const raw = zlib.inflateSync(Buffer.concat(idat));
+  return [raw[1], raw[2], raw[3]];
+}
 
 const BASE = process.env.BASE || 'http://localhost:8077/';
 const REPO = fileURLToPath(new URL('../../../', import.meta.url));
@@ -298,6 +311,209 @@ const upright = { viewport: { width: 390, height: 664 }, deviceScaleFactor: 2, i
   const moved = await words();
   if (moved.day !== 5 || moved.phase !== 'order' || moved.orderDay !== 5) fail(`a game left on shift 4 is on shift ${moved.day} (${moved.phase}, order for ${moved.orderDay}), wanted a new work order on 5`);
   console.log(`skipped shift          after shift 3: "${shop.begin}" → "${next.title}"; a game left on shift 4 → shift ${moved.day} ${moved.phase}`);
+  await ctx.close();
+}
+
+// Dec 2 playtest. A tap counts on what's under the finger: NO on ARE YOU SURE ...? files
+// nothing and pays nothing, KEEP SHOOTING keeps shooting, a tap beside a bubble's buttons does
+// nothing, a tap on the picture takes no photo (on the request list it aims), and a list row
+// is highlighted by one tap and chosen by the next. Then FILM LOW / LAST FRAME, running out of
+// film short of the quota (RECALLED: the game is over), the Office's praise on the report, and
+// Settings ▸ SCREEN. Real touches, sideways and upright (the unit turned a quarter).
+for (const view of [{ name: 'sideways', viewport: { width: 844, height: 390 } }, { name: 'upright', viewport: { width: 390, height: 664 } }]) {
+  const ctx = await browser.newContext({ viewport: view.viewport, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  const tag = `taps ${view.name}`;
+  page.on('pageerror', (e) => fail(`${tag}: ${e.message}`));
+  await fixture(page);
+  await page.goto(`${BASE}?${withImage}`);
+  await page.evaluate(() => { localStorage.clear(); });
+  await page.reload();
+  await page.waitForFunction(() => window.__clearance && window.__clearance.camera.ready, null, { timeout: 15000 });
+  const ev = (f, a) => page.evaluate(f, a);
+  const press = async (b, wait = 300) => { await ev((x) => window.__clearance.press(x), b); await page.waitForTimeout(wait); };
+  const shot = (name) => page.screenshot({ path: path.join(OUT, `${name}-${view.name}.png`) });
+  // A real touch on the picture's own pixel (x, y), wherever the picture sits on the page.
+  const tapAt = async (x, y, wait = 250) => {
+    const p = await ev(([x, y]) => {
+      const r = document.getElementById('screen').getBoundingClientRect(), turned = window.__clearance.input.turned;
+      return turned ? { x: r.right - (y / 240) * r.width, y: r.top + (x / 320) * r.height } : { x: r.left + (x / 320) * r.width, y: r.top + (y / 240) * r.height };
+    }, [x, y]);
+    await page.touchscreen.tap(p.x, p.y);
+    await page.waitForTimeout(wait);
+  };
+  const mid = (b) => [b.x + b.w / 2, b.y + b.h / 2];
+  // First, that tapAt's sums put a touch where the picture really shows that pixel (the same
+  // sums the unit uses for taps): a test card of four colours, then the page's own pixel at
+  // the middle of each quarter.
+  await ev(() => {
+    const g = window.__clearance.game, s = window.__clearance.screen;
+    g.update = () => {};
+    g.draw = () => { for (let y = 0; y < 240; y++) for (let x = 0; x < 320; x++) s.buf[y * 320 + x] = x < 160 ? (y < 120 ? 0xff0000ff : 0xffff0000) : (y < 120 ? 0xff00ff00 : 0xffffffff); };
+  });
+  await page.waitForTimeout(200);
+  const seen = [];
+  for (const [x, y, want] of [[80, 60, 'red'], [240, 60, 'green'], [80, 180, 'blue'], [240, 180, 'white']]) {
+    const p = await ev(([x, y]) => {
+      const r = document.getElementById('screen').getBoundingClientRect(), turned = window.__clearance.input.turned;
+      return turned ? { x: r.right - (y / 240) * r.width, y: r.top + (x / 320) * r.height } : { x: r.left + (x / 320) * r.width, y: r.top + (y / 240) * r.height };
+    }, [x, y]);
+    const [R, G, B] = onePixel(await page.screenshot({ clip: { x: Math.floor(p.x), y: Math.floor(p.y), width: 1, height: 1 } }));
+    const got = R > 200 && G > 200 && B > 200 ? 'white' : R > 200 ? 'red' : G > 200 ? 'green' : B > 200 ? 'blue' : `${R},${G},${B}`;
+    seen.push(got);
+    if (got !== want) fail(`${tag}: the picture's ${want} quarter shows ${got} where a tap there lands`);
+  }
+  await ev(() => { const g = window.__clearance.game; delete g.update; delete g.draw; });
+  const st = () => ev(() => {
+    const g = window.__clearance.game, o = g.order, f = g.screens.field;
+    return { state: g.stateName, merit: g.save.merit, film: o && o.film, closed: !!(o && o.closed), filed: g.filed(), bubble: f.bubble && f.bubble.kind, exposures: g.save.exposures, refusals: g.save.refusals, phase: g.save.phase, ending: g.save.ending };
+  });
+
+  // The field: a tap on the picture takes no photo; a tap on the list's second request aims at it.
+  await ev(() => { const g = window.__clearance.game; g.jumpTo(1); g.save.phase = 'field'; g.go('field'); });
+  await page.waitForTimeout(500);
+  const before = await st();
+  await tapAt(200, 150, 500);
+  const after = await st();
+  if (after.state !== 'field' || after.exposures !== before.exposures) fail(`${tag}: a tap on the picture took a photo (${JSON.stringify(after)})`);
+  const rows = await ev(() => window.__clearance.game.screens.field.taskRows);
+  await tapAt(rows.x + 30, rows.y + rows.rowH * 1.5);
+  const focus = await ev(() => window.__clearance.game.screens.field.focus);
+  if (focus !== 1) fail(`${tag}: a tap on the second request aimed at request ${focus}`);
+
+  // A list: the first tap highlights WORK ORDER, the second opens it.
+  await press('SELECT', 400);
+  const L = await ev(() => window.__clearance.game.screens.menu.L);
+  await tapAt(L.x + 40, L.y + L.rowH * 1.5);
+  const m1 = await ev(() => ({ state: window.__clearance.game.stateName, sel: window.__clearance.game.screens.menu.sel }));
+  await tapAt(L.x + 40, L.y + L.rowH * 1.5, 400);
+  const m2 = await ev(() => window.__clearance.game.stateName);
+  if (m1.state !== 'menu' || m1.sel !== 1 || m2 !== 'order') fail(`${tag}: menu taps: ${JSON.stringify(m1)} then ${m2}, wanted WORK ORDER highlighted, then opened`);
+
+  // A question: END SHIFT short of the quota asks first. A tap beside its buttons does nothing,
+  // KEEP WORKING goes back, END SHIFT (with a citation) ends it.
+  const question = async () => {
+    await ev(() => { const g = window.__clearance.game; g.go('field'); });
+    await page.waitForTimeout(200);
+    await press('SELECT', 300);
+    await ev(() => { const m = window.__clearance.game.screens.menu; m.sel = m.items.findIndex((x) => x.id === 'end'); });
+    await press('OK', 400);
+    return ev(() => window.__clearance.game.screens.confirm.keys);
+  };
+  let keys = await question();
+  await tapAt(160, 12);
+  if ((await st()).state !== 'confirm') fail(`${tag}: a tap beside the question's buttons answered it`);
+  await tapAt(...mid(keys[1]), 400);
+  if ((await st()).state !== 'field') fail(`${tag}: KEEP WORKING went to ${(await st()).state}`);
+
+  // Quota met: a tap beside the bubble does nothing, KEEP SHOOTING keeps shooting, END SHIFT
+  // ends the shift, and the report has the Office's word of praise.
+  const bubble = async () => {
+    await ev(() => { const g = window.__clearance.game, o = g.order; o.requests.slice(0, o.quota).forEach((r) => { r.done = true; r.merit = 10; }); g.screens.field.enter('quota', 'develop'); });
+    await page.waitForTimeout(500);
+    return ev(() => window.__clearance.game.screens.field.bubbleKeys);
+  };
+  keys = await bubble();
+  await tapAt(60, 200);
+  if ((await st()).bubble !== 'quota') fail(`${tag}: a tap beside the quota bubble closed it`);
+  await tapAt(...mid(keys[1]));
+  let s = await st();
+  if (s.state !== 'field' || s.bubble || s.closed) fail(`${tag}: KEEP SHOOTING didn't keep shooting ${JSON.stringify(s)}`);
+  keys = await bubble();
+  await tapAt(...mid(keys[0]), 1500);
+  s = await st();
+  if (s.state !== 'report' || !s.closed) fail(`${tag}: END SHIFT went to ${s.state}`);
+  await shot('report-praise');
+
+  // Shift 5's ARE YOU SURE ...? (the verdict is stubbed so every photo asks): a tap beside the
+  // buttons and the shutter don't answer; NO files nothing and pays nothing; YES files.
+  await ev(() => {
+    const g = window.__clearance.game;
+    g.jumpTo(5); g.save.phase = 'field'; g.go('field');
+    g.analyze = async (photo) => {
+      const o = g.order, i = o.requests.findIndex((r) => !r.done);
+      photo.verdict = { ok: false, soft: true, key: o.requests[i].key, i, text: '', why: 'ARE YOU SURE THIS PERSON IS WAITING?', marks: [] };
+      photo.lines = []; photo.found = {}; g.store.put(photo);
+      return { cv: null, objects: [], faces: [] };
+    };
+  });
+  await page.waitForTimeout(400);
+  const ask = async () => { await press('SHUTTER', 2400); return ev(() => window.__clearance.game.screens.develop.askKeys); };
+  const m0 = (await st()).merit;
+  keys = await ask();
+  if (!keys || keys.length !== 2) fail(`${tag}: the unit didn't ask (${JSON.stringify(keys)})`);
+  await tapAt(40, 200);
+  await press('SHUTTER', 300);
+  s = await st();
+  if (s.state !== 'develop' || s.merit !== m0) fail(`${tag}: a tap beside YES/NO or the shutter answered the question ${JSON.stringify(s)}`);
+  await shot('ask');
+  await tapAt(...mid(keys[1]), 500);
+  s = await st();
+  if (s.state !== 'field' || s.merit !== m0 || s.filed !== 0 || s.refusals !== 1) fail(`${tag}: NO ${JSON.stringify(s)}, wanted back in the field with no merit and nothing filed`);
+  keys = await ask();
+  await tapAt(...mid(keys[0]), 700);
+  s = await st();
+  if (s.filed !== 1 || !(s.merit > m0)) fail(`${tag}: YES didn't file ${JSON.stringify(s)}`);
+  await tapAt(160, 120, 500); // continue
+
+  // Film low: 2 left, then 1 (LAST FRAME), short of the quota; UNDERSTOOD closes it.
+  for (const n of [2, 1]) {
+    await ev((n) => { const g = window.__clearance.game; g.order.film = n; g.screens.field.enter(undefined, 'develop'); }, n);
+    await page.waitForTimeout(500);
+    const low = await ev(() => { const f = window.__clearance.game.screens.field; return { kind: f.bubble && f.bubble.kind, red: f.filmRed, flash: f.filmFlash, keys: f.bubbleKeys }; });
+    if (low.kind !== 'low' || !low.red || !(low.flash > 0)) fail(`${tag}: ${n} left: ${JSON.stringify(low)}, wanted the FILM LOW bubble and a red flash`);
+    await shot(`film-low-${n}`);
+    if (low.keys && low.keys[0]) await tapAt(...mid(low.keys[0]));
+    if ((await st()).bubble) fail(`${tag}: UNDERSTOOD didn't close the film-low bubble`);
+  }
+
+  // The last frame, NO, out of film short of the quota: RECALLED, and the game is over.
+  keys = await ask();
+  await tapAt(...mid(keys[1]), 800);
+  s = await st();
+  if (s.state !== 'ending' || s.ending !== 'recalled' || s.phase !== 'ended') fail(`${tag}: out of film short of the quota went to ${JSON.stringify(s)}, wanted the RECALLED ending`);
+  await shot('recalled-notice');
+  await press('OK', 900); await shot('recalled-stamp');
+  await press('OK', 2600); await shot('recalled-off');
+  await press('OK', 900);
+  const title = await ev(() => { const g = window.__clearance.game; return { state: g.stateName, first: g.screens.title.items[0].id }; });
+  if (title.state !== 'title' || title.first !== 'again') fail(`${tag}: after RECALLED: ${JSON.stringify(title)}, wanted the title with BEGIN AGAIN`);
+
+  // Settings ▸ SCREEN: a tap highlights the row, each tap on it changes the screen. Grey: every
+  // pixel grey. Black and white: every pixel black or white.
+  if (view.name === 'sideways') {
+    await ev(() => window.__clearance.game.go('settings'));
+    await page.waitForTimeout(300);
+    const L2 = await ev(() => { const sc = window.__clearance.game.screens.settings; return { L: sc.L, k: sc.items().findIndex((x) => x.id === 'screen') }; });
+    const rowY = L2.L.y + (L2.k - L2.L.top + 0.5) * L2.L.rowH;
+    const pixels = () => ev(() => {
+      const c = document.getElementById('screen'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      let grey = 0, bw = 0, n = 0;
+      for (let i = 0; i < d.length; i += 4 * 7) { n++; if (d[i] === d[i + 1] && d[i + 1] === d[i + 2]) { grey++; if (d[i] === 0 || d[i] === 255) bw++; } }
+      return { grey: grey / n, bw: bw / n };
+    });
+    const modes = [];
+    for (const want of ['', 'grey', 'mono', 'colour']) {
+      await tapAt(60, rowY, 300);
+      const mode = await ev(() => window.__clearance.game.save.settings.screen);
+      modes.push(mode);
+      if (want && mode !== want) fail(`SCREEN: wanted ${want}, got ${mode}`);
+      if (mode === 'grey' || mode === 'mono') {
+        await shot(`settings-${mode}`);
+        await ev(() => window.__clearance.game.go('field')); await page.waitForTimeout(400);
+        const px = await pixels();
+        await shot(`field-${mode}`);
+        if (mode === 'grey' && px.grey < 1) fail(`SCREEN GREY: ${Math.round(px.grey * 100)}% of the pixels grey`);
+        if (mode === 'mono' && px.bw < 1) fail(`SCREEN BLACK & WHITE: ${Math.round(px.bw * 100)}% of the pixels black or white`);
+        await ev(() => window.__clearance.game.go('settings')); await page.waitForTimeout(300);
+        await ev((k) => { window.__clearance.game.screens.settings.sel = k; }, L2.k);
+      }
+    }
+    const colour = await pixels();
+    if (colour.grey > 0.99) fail('SCREEN COLOUR: the picture is still grey');
+    console.log(`screen setting         ${modes.join(' → ')}`);
+  }
+  console.log(`${tag.padEnd(22)} picture tap shot nothing, list rows, question, quota bubble, YES/NO, film low 2 and 1, RECALLED`);
   await ctx.close();
 }
 

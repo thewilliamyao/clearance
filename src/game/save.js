@@ -26,7 +26,7 @@ export function defaultSave() {
     refusals: 0, // shift 5: times the Recorder answered NO to "ARE YOU SURE ...?" (ENDINGS.md)
     // share: send shift 5 filings to the shared index as 40x30 two-tone prints (off until the
     // Recorder turns it on; see shared-index.js).
-    settings: { theme: 'ledger', body: 'silver', sound: true, haptics: true, tapShoot: true, facing: 'environment', hud: 0, share: false },
+    settings: { theme: 'ledger', body: 'silver', sound: true, haptics: true, screen: 'colour', facing: 'environment', hud: 0, share: false },
     dev: { unlockAll: false },
     outbox: [], // prints waiting to go to the index: [{ photo, label, bits }]
     shared: [], // prints in the index, with the keys that withdraw them: [{ id, key, day, label, photo }]

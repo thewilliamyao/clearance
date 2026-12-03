@@ -1,8 +1,8 @@
 // Every screen of the unit. Each has enter(arg, prev), update(dt) and draw().
-import { W, H, hex } from '../engine/screen.js';
+import { W, H, hex, SCREENS } from '../engine/screen.js';
 import { THEMES } from '../engine/palette.js';
 import { fitText } from '../engine/font.js';
-import { desk, paper, rule, seal, header, stamp, list, notice, bar, dim, hints, drawText, textWidth, wrapText, LINE_H, GLYPH_H, ROW, BAR_H, TAG_H, HEADER_H } from './ui.js';
+import { desk, paper, rule, seal, header, stamp, list, notice, bar, dim, hints, drawText, textWidth, wrapText, tapOn, tapList, rowAt, LINE_H, GLYPH_H, ROW, BAR_H, TAG_H, HEADER_H } from './ui.js';
 import { SENSORS, TONES, LENSES, FILMS } from './tiers.js';
 import { DAYS, LAST_DAY, shiftLine, shiftNo, shiftCount, nextDay, isPlayed } from './days.js';
 import { REQUESTS, requestText, requestShort, lookFor, liveNeed, LEARNED_LABEL } from './requests.js';
@@ -75,7 +75,12 @@ export class Title {
     this.t += dt;
     if (i.hit('UP')) { this.sel = (this.sel + this.items.length - 1) % this.items.length; g.sfx.move(); }
     if (i.hit('DOWN')) { this.sel = (this.sel + 1) % this.items.length; g.sfx.move(); }
-    if (i.hit('OK') || i.hit('SHUTTER') || i.tapped) {
+    let go = i.hit('OK') || i.hit('SHUTTER');
+    if (i.tapped) {
+      if (this.t < 1.2) go = true; // a tap anywhere skips the title coming up
+      else { const k = tapList(this, this.L, i.tapAt); if (k === 'move') g.sfx.move(); go = go || k === 'pick'; }
+    }
+    if (go) {
       if (this.t < 1.2) { this.t = 1.6; return; }
       this.choose(this.items[this.sel].id);
     }
@@ -110,7 +115,7 @@ export class Title {
     drawText(scr, t('title.subtitle'), W / 2, 89, P.paper, { align: 'center', bg: P.ink, pad: 2 });
     const mw = 150, mh = this.items.length * ROW + 10, mx = (W - mw) / 2, my = 112;
     paper(scr, mx, my, mw, mh, P);
-    list(scr, this.items, this.sel, mx + 2, my + 7, mw - 4, P, ROW);
+    this.L = list(scr, this.items, this.sel, mx + 2, my + 7, mw - 4, P, ROW);
     const cam = g.camera.state;
     const status = cam === 'live' ? '' : cam === 'asking' ? t('title.camWaiting') : cam === 'off' ? t('title.camOff') : g.camera.error;
     if (status) drawText(scr, status, W / 2, 200, P.paper, { align: 'center', bg: P.ink });
@@ -221,6 +226,8 @@ export class Viewfinder {
     this.filmRed = !!(used && o.film < this.open().length + 2);
     this.filmFlash = used ? (this.filmRed ? 1.5 : 1.0) : 0;
     if (arg === 'quota' && g.order && !g.order.closed) this.popBubble('quota');
+    // Two frames left, then one, short of the quota: the Office warns (running out ends the game).
+    else if (used && o.film <= 2 && !g.quotaMet()) this.popBubble('low');
     this.hintT = prev === 'order' && g.day === 1 && !g.order.shots ? 7 : 0; // first shift only
     if (g.day === LAST_DAY && g.save.selfMisses >= 2) g.toast(g.save.selfMisses >= 4 ? t('field.selfHint2') : t('field.selfHint'), 4);
     g.installModules();
@@ -236,9 +243,11 @@ export class Viewfinder {
   }
   popBubble(kind) {
     this.bubble = { kind, t: 0, sel: 0 };
+    this.bubbleKeys = [];
     this.hintT = 0;
     this.g.sfx.alarm();
-    this.g.buzz([20, 60, 20]);
+    this.g.buzz(kind === 'low' ? [80, 60, 80, 60, 80] : [20, 60, 20]);
+    if (kind === 'low') { this.filmFlash = 2.5; this.filmRed = true; } // and the FILM box flashes red
   }
   update(dt) {
     const g = this.g, i = g.input;
@@ -260,10 +269,16 @@ export class Viewfinder {
         g.sfx.move();
       }
     }
+    // A tap on a request in the list aims at it. Nothing else on the picture takes taps: only
+    // the shutter takes a photo (Dec 2 playtest: wiping the screen fired off frames).
+    if (i.tapped) {
+      const k = rowAt(this.taskRows, i.tapAt);
+      if (k >= 0 && this.open().includes(k) && k !== this.focus) { this.focus = k; this.live = null; this.liveT = 0.05; g.sfx.move(); }
+    }
     // OK hides and shows the bottom bar; the request list always stays.
     if (i.hit('OK')) { g.save.settings.hud = (g.save.settings.hud + 1) % 2; g.persist(); g.sfx.blip(); }
     if (i.hit('SELECT')) { g.scr.snapshot(); g.sfx.blip(); return g.go('menu'); }
-    if (i.hit('SHUTTER') || (i.tapped && g.save.settings.tapShoot)) this.shoot();
+    if (i.hit('SHUTTER')) this.shoot();
   }
   // The selected request: what to look for, and (for the plain-code checks) its own judge run
   // on the live picture a few times a second, so the Recorder sees what the unit sees.
@@ -282,26 +297,30 @@ export class Viewfinder {
       this.live = { key: r.key, ok: v.ok, why: v.why, marks: v.marks || [], score: v.score, cv };
     } catch (e) { console.warn('live check', e); this.live = null; }
   }
-  // The bubble: END SHIFT or KEEP SHOOTING. SELECT or the shutter also keeps shooting.
+  // The bubble's buttons: quota met END SHIFT | KEEP SHOOTING, out of film END SHIFT, film low
+  // UNDERSTOOD. OK presses the one marked; a tap presses the one under the finger (anywhere
+  // else does nothing). SELECT or the shutter keeps shooting (out of film: SELECT is the menu).
   updateBubble(dt) {
     const g = this.g, i = g.input, b = this.bubble;
     b.t += dt;
     if (b.t < 0.3) return; // let it land before it takes presses
-    const choices = b.kind === 'quota' ? 2 : 1;
-    if (choices > 1 && (i.hit('LEFT') || i.hit('RIGHT') || i.hit('UP') || i.hit('DOWN'))) { b.sel = 1 - b.sel; g.sfx.move(); }
+    const two = b.kind === 'quota';
+    if (two && (i.hit('LEFT') || i.hit('RIGHT') || i.hit('UP') || i.hit('DOWN'))) { b.sel = 1 - b.sel; g.sfx.move(); }
     if (i.hit('SELECT') || i.hit('SHUTTER')) {
-      if (choices > 1) { this.bubble = null; g.sfx.blip(); }
+      if (b.kind !== 'film') { this.bubble = null; g.sfx.blip(); }
       else if (i.hit('SELECT')) { g.scr.snapshot(); g.sfx.blip(); g.go('menu'); }
       return;
     }
-    if (i.hit('OK') || i.tapped) {
-      if (b.sel === 0) { g.sfx.confirm(); g.closeShift(); return g.go('report'); }
-      this.bubble = null; g.sfx.blip();
-    }
+    let k = i.hit('OK') ? b.sel : -1;
+    if (i.tapped) { const j = tapOn(i.tapAt, this.bubbleKeys); if (j >= 0) k = j; }
+    if (k < 0) return;
+    if (b.kind === 'low' || (two && k === 1)) { this.bubble = null; g.sfx.blip(); return; }
+    g.sfx.confirm(); g.closeShift(); return g.go('report');
   }
   shoot() {
     const g = this.g, o = g.order;
     if (!o) return;
+    if (o.film <= 0 && !g.quotaMet()) return g.go('ending', 'recalled'); // an old save left at 0
     if (o.film <= 0) { g.sfx.deny(); this.popBubble('film'); return; }
     if (!g.camera.ready) { g.sfx.deny(); g.toast(t('field.noPicture')); return; }
     const photo = g.capture(this.zoom);
@@ -382,6 +401,7 @@ export class Viewfinder {
     const w = Math.max(textWidth(head) + 9, ...labels.map((l) => textWidth(l) + 19));
     const pitch = GLYPH_H + 2, top = GLYPH_H + 8; // rows 1 px apart; the head, a dotted rule, then the rows
     const x = 2, y = 2, h = top + rs.length * pitch;
+    this.taskRows = { x, y: y + top - 1, w, rowH: pitch, top: 0, n: rs.length }; // for taps (rowAt)
     scr.rect(x, y, w, h, P.ink);
     drawText(scr, head, x + 4, y + 3, met ? P.stamp : P.paper);
     for (let k = x + 3; k < x + w - 3; k += 2) scr.pset(k, y + GLYPH_H + 5, P.mid);
@@ -416,12 +436,14 @@ export class Viewfinder {
   // The Office pipes up from the top right corner: a speech bubble with its seal.
   drawBubble() {
     const g = this.g, scr = g.scr, P = g.P, b = this.bubble, o = g.order;
-    const quota = b.kind === 'quota';
-    const title = quota ? t('field.quotaTitle') : t('field.filmTitle');
+    const quota = b.kind === 'quota', low = b.kind === 'low';
+    const title = quota ? t('field.quotaTitle') : low ? t(o.film === 1 ? 'field.lastTitle' : 'field.lowTitle') : t('field.filmTitle');
     const body = quota
       ? t('field.quotaBody', { FILED: g.filed(), N: o.requests.length, BONUS: Math.round(o.earned * 0.2) })
+      : low ? t(o.film === 1 ? 'field.lastBody' : 'field.lowBody', { N: o.film, LEFT: Math.max(0, o.quota - g.filed()) })
       : t('field.filmBody');
     const lines = wrapText(body, 172);
+    this.bubbleKeys = [];
     const w = 190, h = lines.length * LINE_H + 54;
     const x = W - w - 5, y = 31, sx = W - 15, sy = 13;
     // Pop: the bubble grows out of the seal with a little overshoot.
@@ -445,25 +467,27 @@ export class Viewfinder {
     scr.hline(x + 8, x + 8 + textWidth(title), y + 26, P.stamp);
     lines.forEach((l, j) => drawText(scr, l, x + 8, y + 31 + j * LINE_H, P.ink));
     const by = y + h - 18;
-    const labels = quota ? [t('field.endShift'), t('field.keepShooting')] : [t('field.endShift')];
+    const labels = quota ? [t('field.endShift'), t('field.keepShooting')] : low ? [t('field.understood')] : [t('field.endShift')];
     const bw = quota ? 83 : w - 16;
     labels.forEach((label, j) => {
       const bx = x + 8 + j * (bw + 8);
       if (b.sel === j) scr.rect(bx, by - 3, bw, GLYPH_H + 6, P.ink); else scr.frame(bx, by - 3, bw, GLYPH_H + 6, P.ink);
       drawText(scr, label, bx + bw / 2, by, b.sel === j ? P.paper : P.ink, { align: 'center' });
+      this.bubbleKeys.push({ x: bx, y: by - 3, w: bw, h: GLYPH_H + 6 }); // for taps
     });
   }
 }
 
 // Shift 5: before filing, the unit asks ARE YOU SURE ...? (its own voice, not the Office's).
-// YES files the photo, NO lets the Recorder take another.
+// YES files the photo, NO lets the Recorder take another. Returns where YES and NO are (for
+// taps; none while it pops up).
 export function askBubble(scr, P, question, reveal, sel = 0) {
   const lines = wrapText(question, 172);
   const w = 190, h = lines.length * LINE_H + 32;
   const x = W - w - 5, y = 41, sx = W - 15, sy = 23; // below ● CONTINUE
   const k = Math.min(1, reveal), e = 1 + 2.7 * (k - 1) ** 3 + 1.7 * (k - 1) ** 2;
   seal(scr, sx, sy, 9, P.ink, P.paper);
-  if (k < 1) { bubbleBox(scr, x + w - Math.max(6, Math.round(w * e)), y, Math.max(6, Math.round(w * e)), Math.max(6, Math.round(h * e)), P); return; }
+  if (k < 1) { bubbleBox(scr, x + w - Math.max(6, Math.round(w * e)), y, Math.max(6, Math.round(w * e)), Math.max(6, Math.round(h * e)), P); return []; }
   bubbleBox(scr, x, y, w, h, P);
   for (let j = 0; j <= 8; j++) {
     const ty = y - j, half = Math.round((8 - j) * 0.6), cx = sx - 2 + Math.round(j * 0.25);
@@ -472,10 +496,11 @@ export function askBubble(scr, P, question, reveal, sel = 0) {
   }
   lines.forEach((l, j) => drawText(scr, l, x + 8, y + 8 + j * LINE_H, P.ink));
   const by = y + h - 18, bw = 83;
-  [t('ask.yes'), t('ask.no')].forEach((label, j) => {
+  return [t('ask.yes'), t('ask.no')].map((label, j) => {
     const bx = x + 8 + j * (bw + 8);
     if (sel === j) scr.rect(bx, by - 3, bw, GLYPH_H + 6, P.ink); else scr.frame(bx, by - 3, bw, GLYPH_H + 6, P.ink);
     drawText(scr, label, bx + bw / 2, by, sel === j ? P.paper : P.ink, { align: 'center' });
+    return { x: bx, y: by - 3, w: bw, h: GLYPH_H + 6 };
   });
 }
 
@@ -505,7 +530,7 @@ export class Develop {
   enter(photo) {
     const g = this.g;
     this.photo = photo; this.t = 0; this.A = null; this.readyAt = null; this.stamped = false; this.marksShown = 0; this.linesShown = 0; this.shake = 0;
-    this.askSel = 0; // shift 5's ARE YOU SURE?: 0 YES, 1 NO
+    this.askSel = 0; this.askKeys = []; // shift 5's ARE YOU SURE?: 0 YES, 1 NO, and where they are
     this.answered = false; this.stampAt = null; // YES: the FILED stamp comes down from then
     g.sfx.shutter(); g.buzz(25);
     g.analyze(photo).then((A) => { this.A = A; this.readyAt = Math.max(1.0, this.t); }).catch((e) => { console.error(e); this.A = { cv: null }; this.readyAt = this.t; });
@@ -539,13 +564,17 @@ export class Develop {
     }
     this.shake = Math.max(0, this.shake - dt);
     // The unit asks ARE YOU SURE ...?: YES files this photo (its FILED stamp comes down), NO
-    // files nothing and it's back to the field for another.
+    // files nothing (no merit) and it's back to the field for another. OK answers with the one
+    // marked, a tap with the one under the finger; the shutter doesn't answer (Dec 2 playtest:
+    // a tap on NO, or a press of the shutter, filed the photo).
     const v = this.photo.verdict;
     if (this.stamped && v && v.soft && !v.ok) {
       if (this.t - this.tStamp < 0.3) return; // let the bubble land before it takes presses
       if (i.hit('LEFT') || i.hit('RIGHT') || i.hit('UP') || i.hit('DOWN')) { this.askSel = 1 - this.askSel; g.sfx.move(); }
-      if (!(i.hit('OK') || i.tapped || i.hit('SHUTTER'))) return;
-      if (this.askSel === 1) { g.decline(this.photo); g.sfx.deny(); g.buzz(40); return this.leave(); }
+      let k = i.hit('OK') ? this.askSel : -1;
+      if (i.tapped) { const j = tapOn(i.tapAt, this.askKeys); if (j >= 0) k = this.askSel = j; }
+      if (k < 0) return;
+      if (k === 1) { g.decline(this.photo); g.sfx.deny(); g.buzz(40); return this.leave(); }
       if (g.confirm(this.photo)) {
         this.answered = true; this.stampAt = this.t; this.shake = 0.18;
         g.sfx.stamp(); g.buzz([20, 40, 30]); setTimeout(() => g.sfx.confirm(), 180);
@@ -562,6 +591,8 @@ export class Develop {
   leave() {
     const g = this.g, o = g.order, v = this.photo.verdict;
     if (v && v.ok && v.key === 'self') return g.go('ending', 'filed');
+    // Out of film short of the quota: the unit is recalled and the game is over (Dec 2 playtest).
+    if (o && o.film <= 0 && !g.quotaMet()) return g.go('ending', 'recalled');
     if (o && (g.allDone() || o.film <= 0)) { g.closeShift(); return g.go('report'); }
     // Quota met (or more filed after it): the Office offers to end the shift.
     if (v && v.ok && o && g.quotaMet()) return g.go('field', 'quota');
@@ -586,7 +617,7 @@ export class Develop {
     if (this.stamped) {
       const v = ph.verdict, r = Math.min(1, (this.t - this.tShown) * 6);
       if (v && v.ok) filedStamp(scr, P, v.text, v.merit, ph.id, r);
-      else if (v && v.soft) askBubble(scr, P, v.why, r, this.askSel);
+      else if (v && v.soft) this.askKeys = askBubble(scr, P, v.why, r, this.askSel);
       else notFiledStamp(scr, P, v && v.why ? v.why : t('develop.noRequest'), ph.id, r);
       if (blink(g.t, 1.5)) drawText(scr, t('develop.continue'), W - 4, 3, P.paper, { align: 'right', bg: P.ink });
       // Shift 5 with SHARE WITH THE INDEX on: where its 40x30 copy is.
@@ -668,7 +699,9 @@ export class Menu {
     if (i.hit('UP')) { this.sel = (this.sel + this.items.length - 1) % this.items.length; g.sfx.move(); }
     if (i.hit('DOWN')) { this.sel = (this.sel + 1) % this.items.length; g.sfx.move(); }
     if (i.hit('SELECT')) { g.sfx.blip(); return g.go('field'); }
-    if (!(i.hit('OK') || i.tapped)) return;
+    let go = i.hit('OK');
+    if (i.tapped) { const k = tapList(this, this.L, i.tapAt); if (k === 'move') g.sfx.move(); go = go || k === 'pick'; }
+    if (!go) return;
     g.sfx.confirm();
     const id = this.items[this.sel].id;
     if (id === 'resume') g.go('field');
@@ -698,19 +731,21 @@ export class Menu {
     paper(scr, x, y, w, h, P);
     drawText(scr, t('menu.header', { SHIFT: shiftNo(g.day), NAME: shiftLine(g.dayDef, 'code') }), x + 8, y + 6, P.ink);
     rule(scr, x + 4, x + w - 4, y + GLYPH_H + 9, P);
-    list(scr, this.items, this.sel, x + 2, y + GLYPH_H + 15, w - 4, P, ROW);
+    this.L = list(scr, this.items, this.sel, x + 2, y + GLYPH_H + 15, w - 4, P, ROW);
   }
 }
 
 // =========================================================================== CONFIRM
 export class Confirm {
   constructor(g) { this.g = g; }
-  enter(arg) { this.a = arg; this.sel = 1; if (this.g.stateName !== 'confirm') this.g.scr.snapshot(); }
+  enter(arg) { this.a = arg; this.sel = 1; this.keys = []; if (this.g.stateName !== 'confirm') this.g.scr.snapshot(); }
   update() {
     const g = this.g, i = g.input;
     if (i.hit('LEFT') || i.hit('RIGHT') || i.hit('UP') || i.hit('DOWN')) { this.sel = 1 - this.sel; g.sfx.move(); }
     if (i.hit('SELECT')) { g.sfx.blip(); return this.a.onNo(); }
-    if (i.hit('OK') || i.tapped) { if (this.sel === 0) { g.sfx.confirm(); this.a.onYes(); } else { g.sfx.blip(); this.a.onNo(); } }
+    let k = i.hit('OK') ? this.sel : -1;
+    if (i.tapped) { const j = tapOn(i.tapAt, this.keys); if (j >= 0) k = this.sel = j; } // the button under the finger
+    if (k === 0) { g.sfx.confirm(); this.a.onYes(); } else if (k === 1) { g.sfx.blip(); this.a.onNo(); }
   }
   draw() {
     const g = this.g, scr = g.scr, P = g.P;
@@ -720,11 +755,12 @@ export class Confirm {
     paper(scr, x, y, w, h, P);
     lines.forEach((l, k) => drawText(scr, l, x + 12, y + 10 + k * LINE_H, P.ink));
     const by = y + h - 20;
-    [this.a.yes, this.a.no].forEach((label, k) => {
+    this.keys = [this.a.yes, this.a.no].map((label, k) => {
       const bx = x + (k === 0 ? 14 : w / 2 + 6), bw = w / 2 - 20;
       if (this.sel === k) scr.rect(bx, by - 3, bw, GLYPH_H + 6, k === 0 && this.a.danger ? P.stamp : P.ink);
       else scr.frame(bx, by - 3, bw, GLYPH_H + 6, P.ink);
       drawText(scr, label, bx + bw / 2, by, this.sel === k ? P.paper : P.ink, { align: 'center' });
+      return { x: bx, y: by - 3, w: bw, h: GLYPH_H + 6 };
     });
   }
 }
@@ -752,7 +788,13 @@ export class Archive {
     if (i.hit('RIGHT')) { this.sel = Math.min(n - 1, this.sel + 1); g.sfx.move(); }
     if (i.hit('UP')) { this.sel = Math.max(0, this.sel - 4); g.sfx.move(); }
     if (i.hit('DOWN')) { this.sel = Math.min(n - 1, this.sel + 4); g.sfx.move(); }
-    if (i.hit('OK') || i.tapped) { this.view = true; g.sfx.blip(); }
+    // A tap picks the photo under the finger; a tap on the one picked opens it.
+    let open = i.hit('OK');
+    if (i.tapped) {
+      const j = tapOn(i.tapAt, this.cells || [], 2), k = j >= 0 ? this.cells[j].k : -1;
+      if (k === this.sel) open = true; else if (k >= 0) { this.sel = k; g.sfx.move(); }
+    }
+    if (open) { this.view = true; g.sfx.blip(); }
   }
   draw() {
     const g = this.g, scr = g.scr, P = g.P, list = g.store.list;
@@ -769,9 +811,11 @@ export class Archive {
     const cols = 4, tw = 72, th = 54, gap = 6, x0 = (W - (cols * tw + (cols - 1) * gap)) / 2, y0 = GLYPH_H + 8;
     const rowOf = (k) => Math.floor(k / cols);
     const first = Math.max(0, rowOf(this.sel) - 2) * cols;
+    this.cells = []; // for taps
     for (let k = first; k < Math.min(list.length, first + 12); k++) {
       const p = list[k], c = k - first;
       const x = x0 + (c % cols) * (tw + gap), y = y0 + Math.floor(c / cols) * (th + GLYPH_H + 5);
+      this.cells.push({ x, y, w: tw, h: th + GLYPH_H + 3, k });
       scr.blitTo(p.px, p.w, p.h, x, y, tw, th);
       if (k === this.sel) { scr.frame(x - 2, y - 2, tw + 4, th + 4, P.paper); scr.frame(x - 3, y - 3, tw + 6, th + 6, P.paper); }
       drawText(scr, pad3(p.id), x, y + th + 3, P.paper);
@@ -829,6 +873,8 @@ export class Report {
       [t('report.onHand'), `${g.save.merit}`],
     ];
     for (const [a, b] of rows) { drawText(scr, a, 20, y, P.ink); drawText(scr, b, 300, y, P.ink, { align: 'right' }); y += GLYPH_H + 3; }
+    // Quota met: a word of praise from the Office, left of the stamp (Dec 2 playtest).
+    if (met && this.stamped) wrapText(t(`report.praise${d.n}`), 150).slice(0, 2).forEach((l, k) => drawText(scr, l, 20, y + 4 + k * LINE_H, P.ink));
     if (this.stamped) stamp(scr, met ? [[t('report.approved'), 2]] : [[t('report.cited'), 2], [t('report.citedWhy'), 1]], 236, g.withdrawn() ? 206 : 196, P.stamp, { seed: 40 + d.n, angle: -0.16, reveal: Math.min(1, (this.t - 0.9) * 6) });
     if (this.t > 0.9 && blink(g.t, 1.5)) drawText(scr, t('report.next'), 20, 222, P.ink);
   }
@@ -844,7 +890,14 @@ export class Shop {
     this.t += dt; this.flash = Math.max(0, this.flash - dt);
     if (i.hit('UP')) { this.sel = (this.sel + rows.length - 1) % rows.length; g.sfx.move(); }
     if (i.hit('DOWN')) { this.sel = (this.sel + 1) % rows.length; g.sfx.move(); }
-    if (!(i.hit('OK') || i.tapped)) return;
+    // A tap highlights the row under the finger (its preview shows); a tap on the highlighted
+    // row requisitions it, or begins the next shift.
+    let go = i.hit('OK');
+    if (i.tapped) {
+      const k = tapOn(i.tapAt, this.boxes || [], 1);
+      if (k === this.sel) go = true; else if (k >= 0) { this.sel = k; g.sfx.move(); }
+    }
+    if (!go) return;
     const r = rows[this.sel];
     if (r.begin) {
       g.sfx.confirm();
@@ -863,16 +916,19 @@ export class Shop {
     header(scr, 12, 10, 296, t('shop.title'), P, t('shop.merit', { MERIT: g.save.merit }));
     let y = 10 + HEADER_H + 7;
     const two = GLYPH_H + 3; // the second line of a row
+    this.boxes = []; // each row's highlight, for taps
     rows.forEach((r, k) => {
       const on = k === this.sel;
       if (r.begin) {
         const label = g.day >= LAST_DAY ? t('shop.done') : t('shop.begin', { NEXT: shiftNo(nextDay(g.day)) });
         y += 4;
+        this.boxes[k] = { x: 12, y: y - 3, w: 164, h: GLYPH_H + 6 };
         if (on) scr.rect(12, y - 3, 164, GLYPH_H + 6, P.ink);
         drawText(scr, label, 18, y, on ? P.paper : P.ink);
         return;
       }
       const tiers = g.trackDef(r.track), cur = g.tier(r.track), next = cur + 1;
+      this.boxes[k] = { x: 12, y: y - 3, w: 164, h: two + GLYPH_H + 6 };
       if (on) scr.rect(12, y - 3, 164, two + GLYPH_H + 6, P.ink);
       const fg = on ? P.paper : P.ink;
       if (next >= tiers.length) {
@@ -927,7 +983,7 @@ export class Settings {
       { id: 'sound', label: t('settings.sound'), value: onOff(s.sound) },
       { id: 'haptics', label: t('settings.vibration'), value: onOff(s.haptics) },
       { id: 'facing', label: t('settings.camera'), value: s.facing === 'user' ? t('settings.front') : t('settings.rear') },
-      { id: 'tap', label: t('settings.tap'), value: onOff(s.tapShoot) },
+      { id: 'screen', label: t('settings.screen'), value: `◂ ${t(`settings.${SCREENS.includes(s.screen) ? s.screen : 'colour'}`)} ▸` },
       ...(g.index.connected ? [{ id: 'share', label: t('settings.share'), value: onOff(s.share) }] : []),
       { id: 'jump', label: 'DEV: JUMP TO SHIFT', value: `◂ ${shiftNo(this.jump)} ▸`, dim: true },
       { id: 'unlock', label: 'DEV: UNLOCK EVERYTHING', value: g.save.dev.unlockAll ? 'ON' : 'OFF', dim: true },
@@ -942,7 +998,9 @@ export class Settings {
     if (i.hit('UP')) { this.sel = (this.sel + items.length - 1) % items.length; g.sfx.move(); }
     if (i.hit('DOWN')) { this.sel = (this.sel + 1) % items.length; g.sfx.move(); }
     if (i.hit('SELECT')) { g.sfx.blip(); return g.go(this.from); }
-    const id = items[this.sel].id, dir = i.hit('LEFT') ? -1 : i.hit('RIGHT') ? 1 : 0, ok = i.hit('OK') || i.tapped;
+    let ok = i.hit('OK'); // a tap highlights a row; a tap on the highlighted row is OK on it
+    if (i.tapped) { const k = tapList(this, this.L, i.tapAt); if (k === 'move') g.sfx.move(); ok = ok || k === 'pick'; }
+    const id = items[this.sel].id, dir = i.hit('LEFT') ? -1 : i.hit('RIGHT') ? 1 : 0;
     if (!dir && !ok) return;
     g.sfx.blip();
     if (id === 'theme') { const k = THEMES.findIndex((x) => x.id === s.theme); s.theme = THEMES[(k + (dir || 1) + THEMES.length) % THEMES.length].id; g.dev.ramps.clear(); }
@@ -950,7 +1008,7 @@ export class Settings {
     else if (id === 'sound') { s.sound = !s.sound; g.sfx.on = s.sound; }
     else if (id === 'haptics') { s.haptics = !s.haptics; g.buzz(30); }
     else if (id === 'facing') { s.facing = s.facing === 'user' ? 'environment' : 'user'; g.camera.start(s.facing); }
-    else if (id === 'tap') s.tapShoot = !s.tapShoot;
+    else if (id === 'screen') { const k = Math.max(0, SCREENS.indexOf(s.screen)); s.screen = SCREENS[(k + (dir || 1) + SCREENS.length) % SCREENS.length]; }
     else if (id === 'share') {
       if (s.share) { s.share = false; g.index.stop(); g.toast(t('settings.sharingOff')); }
       else return g.go('confirm', {
@@ -977,7 +1035,7 @@ export class Settings {
     paper(scr, 20, 8, 280, 224, P);
     header(scr, 26, 12, 268, t('settings.title'), P);
     // Every row on screen (13 with the DEV rows), a line apart, and the hints clear under them.
-    list(scr, items, this.sel, 24, 40, 272, P, LINE_H, 13);
+    this.L = list(scr, items, this.sel, 24, 40, 272, P, LINE_H, 13);
     if (items[this.sel].id === 'share') hints(scr, t('settings.shareHint'), P, 201, P.stamp);
     hints(scr, t('settings.hints'), P, 217);
     for (const x of g.toasts) notice(scr, x.text, P, 104);
@@ -1005,12 +1063,18 @@ export class IndexScreen {
   }
   update() {
     const g = this.g, i = g.input, ix = g.index, ls = this.labels();
-    const ok = i.hit('OK') || i.tapped;
+    // OK opens what's highlighted. A tap highlights the label or print under the finger, and a
+    // tap on the highlighted one opens it; on one print, a tap anywhere goes back.
+    let ok = i.hit('OK');
     if (this.level === 0) {
       if (i.hit('SELECT')) { g.sfx.blip(); return g.go(this.from); }
-      if (!ls.length) { if (ok && ix.connected && !ix.loading) { g.sfx.blip(); ix.load(true); } return; }
+      if (!ls.length) { if ((ok || i.tapped) && ix.connected && !ix.loading) { g.sfx.blip(); ix.load(true); } return; }
       if (i.hit('UP')) { this.row = (this.row + ls.length - 1) % ls.length; g.sfx.move(); }
       if (i.hit('DOWN')) { this.row = (this.row + 1) % ls.length; g.sfx.move(); }
+      if (i.tapped) {
+        const k = rowAt({ x: 2, y: IX.y0 - 2, w: W - 4, rowH: IX.rowH, top: this.top, n: Math.min(IX.rows, ls.length - this.top) }, i.tapAt);
+        if (k === this.row) ok = true; else if (k >= 0) { this.row = k; g.sfx.move(); }
+      }
       this.row = Math.min(this.row, ls.length - 1);
       this.top = Math.max(0, Math.min(Math.max(this.top, this.row - IX.rows + 1), this.row, ls.length - IX.rows));
       if (ok || i.hit('RIGHT')) {
@@ -1030,6 +1094,10 @@ export class IndexScreen {
       if (i.hit('RIGHT')) c++;
       if (i.hit('UP')) c -= IX.cols;
       if (i.hit('DOWN')) c += IX.cols;
+      if (i.tapped) {
+        const j = tapOn(i.tapAt, this.cells || [], 1), k = j >= 0 ? this.cells[j].k : -1;
+        if (k >= 0 && k === this.cur) ok = true; else if (k >= 0) c = k;
+      }
       c = Math.max(0, Math.min(n - 1, c));
       if (c !== this.cur) { this.cur = c; g.sfx.move(); }
       const r = Math.floor(this.cur / IX.cols);
@@ -1039,7 +1107,7 @@ export class IndexScreen {
       return;
     }
     // One print: ◂ ▸ through the label, ▾ withdraws it if this unit sent it.
-    if (i.hit('SELECT') || ok) { this.level = 1; g.sfx.blip(); return; }
+    if (i.hit('SELECT') || ok || i.tapped) { this.level = 1; g.sfx.blip(); return; }
     if (i.hit('LEFT') && this.cur > 0) { this.cur--; g.sfx.move(); }
     if (i.hit('RIGHT') && this.cur < n - 1) { this.cur++; g.sfx.move(); }
     if (l.more && this.cur >= n - 3) ix.more(l.label);
@@ -1081,9 +1149,11 @@ export class IndexScreen {
     drawText(scr, fitText(heading(l.label), 236), 6, 3, P.paper);
     drawText(scr, t('index.filedN', { N: l.n }), W - 6, 3, P.mid, { align: 'right' });
     const first = this.scroll * IX.cols;
+    this.cells = []; // for taps
     for (let k = first; k < Math.min(l.entries.length, first + IX.cols * IX.sheetRows); k++) {
       const c = k - first, e = l.entries[k];
       const x = IX.sx0 + (c % IX.cols) * IX.spx, y = IX.sy0 + Math.floor(c / IX.cols) * IX.spy;
+      this.cells.push({ x, y, w: PRINT_W, h: PRINT_H, k });
       scr.blitTo(this.colors(e), PRINT_W, PRINT_H, x, y, PRINT_W, PRINT_H);
       if (k === this.cur) { scr.frame(x - 2, y - 2, PRINT_W + 4, PRINT_H + 4, P.paper); scr.frame(x - 3, y - 3, PRINT_W + 6, PRINT_H + 6, P.paper); }
       else scr.frame(x - 1, y - 1, PRINT_W + 2, PRINT_H + 2, P.mid);
@@ -1276,6 +1346,9 @@ export class Ending {
     this.filedN = g.store.list.filter((p) => p.verdict && p.verdict.ok).length;
     this.photos = g.store.list.slice();
     if (kind === 'exposed') { g.sfx.burn(); g.store.clear(); }
+    // Recalled (out of film short of the quota): the shift's tally, and the first screen is
+    // already the notice, with its stamp one press later.
+    if (kind === 'recalled') { this.step = 1; this.shiftFiled = g.filed(); this.quota = g.order ? g.order.quota : 0; g.sfx.deny(); g.buzz([60, 40, 200]); }
     g.save.ending = kind; g.save.phase = 'ended'; g.persist();
   }
   update(dt) {
@@ -1290,6 +1363,14 @@ export class Ending {
   }
   draw() {
     const g = this.g, scr = g.scr, P = g.P;
+    if (this.kind === 'recalled') {
+      if (this.step === 1 || this.step === 2) {
+        this.doc(t('ending.recalledTitle'), t('ending.recalledText', { FILED: this.shiftFiled, QUOTA: this.quota }).split('\n'));
+        if (this.step === 2) stamp(scr, [[t('ending.recalledStamp'), 2]], 222, 186, P.stamp, { seed: 97, angle: -0.14 });
+        return;
+      }
+      return this.powerDown();
+    }
     if (this.kind === 'filed') {
       if (this.step === 0) return this.contactSheet();
       if (this.step === 1 || this.step === 2) {
@@ -1323,6 +1404,25 @@ export class Ending {
     drawText(scr, t('title.word'), W / 2, 90, P.ink, { scale: 3, align: 'center', font: 'stamp' });
     drawText(scr, t('ending.noFile'), W / 2, 124, P.ink, { align: 'center' });
     if (this.t > 1.5) drawText(scr, t('ending.end'), W / 2, 220, P.ink, { align: 'center' });
+  }
+  // Recalled, last screen: the unit's picture, at the grade it had, powers down like an old
+  // tube: it squeezes to a bright line, the line to a dot, then black.
+  powerDown() {
+    const g = this.g, scr = g.scr, P = g.P, k = this.t;
+    if (g.camera.ready) g.renderLive(1); else g.noSignal();
+    if (k < 0.6) return;
+    const a = Math.min(1, (k - 0.6) / 0.3), b = Math.min(1, Math.max(0, (k - 0.9) / 0.25));
+    const src = scr.buf.slice();
+    scr.clear(P.ink);
+    if (a < 1) {
+      const h = Math.max(2, Math.round(H * (1 - a) ** 2)), top = (H - h) >> 1;
+      for (let y = 0; y < h; y++) { const sy = Math.min(H - 1, Math.floor((y * H) / h)); scr.buf.set(src.subarray(sy * W, sy * W + W), (top + y) * W); }
+      if (a > 0.7) scr.rect(0, top, W, h, P.paper);
+    } else if (b < 1) {
+      const w = Math.max(2, Math.round(W * (1 - b) ** 2));
+      scr.rect((W - w) >> 1, H / 2 - 1, w, 2, P.paper);
+    } else if (k < 1.5) scr.disc(W / 2, H / 2, 1, P.paper);
+    if (k > 2) drawText(scr, t('ending.end'), W / 2, 220, P.mid, { align: 'center' });
   }
   doc(title, lines) {
     const g = this.g, scr = g.scr, P = g.P;

@@ -104,7 +104,8 @@ export function stamp(scr, lines, cx, cy, color, { angle = -0.13, seed = 7, pad 
 
 // --- lists and notices ----------------------------------------------------------------------
 // items: [{ label, value?, dim? }]. With more items than `max` rows it shows a window that
-// follows the selection, with ▴ ▾ over and under it where there's more. Returns the row height.
+// follows the selection, with ▴ ▾ over and under it where there's more. Returns where the
+// rows are, for taps (rowAt).
 export function list(scr, items, sel, x, y, w, P, rowH = ROW, max = items.length) {
   const n = Math.min(max, items.length);
   const top = Math.max(0, Math.min(sel - (n >> 1), items.length - n));
@@ -119,7 +120,27 @@ export function list(scr, items, sel, x, y, w, P, rowH = ROW, max = items.length
   }
   if (top > 0) drawText(scr, '▴', x + w / 2, y - 8, P.mid, { align: 'center' });
   if (top + n < items.length) drawText(scr, '▾', x + w / 2, y + n * rowH - 4, P.mid, { align: 'center' });
-  return rowH;
+  return { x, y: y - ((rowH - GLYPH_H) >> 1), w, rowH, top, n };
+}
+
+// --- taps on the screen ------------------------------------------------------------------------
+// A tap counts on what's under the finger: the list row (rowAt, from what list() returned) or
+// the button (tapOn, from the boxes a bubble drew), with `m` pixels of slack. -1: nothing.
+const inBox = (p, r, m) => !!p && p.x >= r.x - m && p.x < r.x + r.w + m && p.y >= r.y - m && p.y < r.y + r.h + m;
+export const tapOn = (p, boxes = [], m = 3) => boxes.findIndex((r) => inBox(p, r, m));
+export function rowAt(L, p) {
+  if (!L || !p || p.x < L.x || p.x >= L.x + L.w) return -1;
+  const k = Math.floor((p.y - L.y) / L.rowH);
+  return k >= 0 && k < L.n ? L.top + k : -1;
+}
+// What a tap on a list does: a row that isn't highlighted gets highlighted, the highlighted one
+// is chosen. Returns 'pick' (choose this.sel), 'move' (highlight moved) or null.
+export function tapList(screen, L, p) {
+  const k = rowAt(L, p);
+  if (k < 0) return null;
+  if (k === screen.sel) return 'pick';
+  screen.sel = k;
+  return 'move';
 }
 
 // A notice in a box, centred: 5 px around the lines.

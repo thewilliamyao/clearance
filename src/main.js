@@ -144,6 +144,8 @@ function frame(now) {
     if (!fault) { fault = document.createElement('div'); fault.id = 'fault'; document.body.appendChild(fault); }
     fault.textContent = `UNIT FAULT: ${e && e.stack ? e.stack.split('\n').slice(0, 3).join('\n') : e}`;
   }
+  const P = game.P; // Settings ▸ SCREEN: colour, or as a grey or a black and white panel shows it
+  screen.mode = game.save.settings.screen; screen.ink = P.ink; screen.paper = P.paper; screen.red = P.stamp;
   screen.present();
   input.endFrame();
   dressBody();
@@ -156,5 +158,6 @@ requestAnimationFrame(frame);
 window.__clearance = {
   game, camera, input, screen, content,
   press(b) { input.press(b); setTimeout(() => input.release(b), 80); },
-  tap() { input.tapped = true; },
+  // A tap on the screen; with x, y (the picture's own pixels, 320x240) it lands there.
+  tap(x, y) { input.tapped = true; input.tapAt = x === undefined ? null : { x, y }; },
 };

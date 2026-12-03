@@ -162,6 +162,51 @@ await test('min-area rect of a rotated square', () => {
   assert.ok(Math.abs(r.area - 1) < 1e-6);
 });
 
+console.log('taps and the SCREEN setting');
+const { tapOn, rowAt, tapList } = await import('../../src/game/ui.js');
+await test('a tap counts on the button under the finger, with a little slack, else nothing', () => {
+  const keys = [{ x: 133, y: 80, w: 83, h: 15 }, { x: 224, y: 80, w: 83, h: 15 }];
+  assert.equal(tapOn({ x: 260, y: 88 }, keys), 1);
+  assert.equal(tapOn({ x: 140, y: 78 }, keys), 0); // 2 px above YES
+  assert.equal(tapOn({ x: 60, y: 200 }, keys), -1);
+  assert.equal(tapOn(null, keys), -1); // a test's tap(): no place
+  assert.equal(tapOn({ x: 1, y: 1 }, undefined), -1);
+});
+await test('list rows: the row under the finger; one tap highlights, the next chooses', () => {
+  const L = { x: 87, y: 117, w: 146, rowH: 13, top: 0, n: 4 };
+  assert.equal(rowAt(L, { x: 100, y: 118 }), 0);
+  assert.equal(rowAt(L, { x: 100, y: 117 + 13 * 2 + 5 }), 2);
+  assert.equal(rowAt(L, { x: 100, y: 117 + 13 * 4 + 1 }), -1); // under the last row
+  assert.equal(rowAt(L, { x: 20, y: 130 }), -1); // beside the list
+  assert.equal(rowAt({ ...L, top: 3 }, { x: 100, y: 118 }), 3); // a list scrolled down
+  const scr = { sel: 0 };
+  assert.equal(tapList(scr, L, { x: 100, y: 117 + 13 + 4 }), 'move');
+  assert.equal(scr.sel, 1);
+  assert.equal(tapList(scr, L, { x: 100, y: 117 + 13 + 4 }), 'pick');
+  assert.equal(tapList(scr, L, { x: 5, y: 5 }), null);
+  assert.equal(scr.sel, 1);
+});
+await test('SCREEN: grey is the luminance; black and white keeps ink black, paper white, red black and dithers the rest', () => {
+  const s = new Screen(null), ink = hex('#1d1b22'), paper = hex('#d9d0b8'), red = hex('#c63a2c');
+  Object.assign(s, { ink, paper, red });
+  const at = (x, y, c, w = 4, h = 4) => s.rect(x, y, w, h, c);
+  s.clear(paper); at(0, 0, ink); at(8, 0, red); s.rect(0, 100, 320, 40, hex('#8a8a8a'));
+  const out = new Uint32Array(320 * 240);
+  s.shown('grey', out);
+  const [r, g, b] = [out[0] & 255, (out[0] >>> 8) & 255, (out[0] >>> 16) & 255];
+  assert.ok(r === g && g === b && r < 40, `ink in grey: ${r},${g},${b}`);
+  s.shown('mono', out);
+  const v = (x, y) => out[y * 320 + x];
+  assert.equal(v(1, 1), 0xff000000); // ink
+  assert.equal(v(9, 1), 0xff000000); // the Office's red
+  assert.equal(v(100, 50), 0xffffffff); // paper
+  let white = 0;
+  for (let y = 100; y < 140; y++) for (let x = 0; x < 320; x++) { const c = v(x, y); assert.ok(c === 0xff000000 || c === 0xffffffff); if (c === 0xffffffff) white++; }
+  const share = white / (320 * 40);
+  assert.ok(share > 0.25 && share < 0.75, `a mid grey dithers to ${share.toFixed(2)} white`);
+  assert.equal(s.buf[0], ink); // only what's shown changes
+});
+
 export { test, passed, failed };
 if (process.argv[1] && process.argv[1].endsWith('unit.mjs')) {
   const more = await import('./unit-game.mjs').catch((e) => (e.code === 'ERR_MODULE_NOT_FOUND' ? null : Promise.reject(e)));

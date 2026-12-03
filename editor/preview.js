@@ -127,7 +127,7 @@ export class FakeGame {
     this.store = { list: [] };
     this.stateName = 'field';
     const own = issuedBy(n);
-    this.save = { day: n, phase: 'field', merit: 120 * (n - 1) + 45, own, settings: { theme: 'ledger', body: 'silver', sound: true, haptics: true, tapShoot: true, facing: 'environment', hud: 0, share: false }, dev: { unlockAll: false }, selfMisses: 0 };
+    this.save = { day: n, phase: 'field', merit: 120 * (n - 1) + 45, own, settings: { theme: 'ledger', body: 'silver', sound: true, haptics: true, screen: 'colour', facing: 'environment', hud: 0, share: false }, dev: { unlockAll: false }, selfMisses: 0 };
     this.order = order || this.drawOrder(1);
   }
   get day() { return this.save.day; }

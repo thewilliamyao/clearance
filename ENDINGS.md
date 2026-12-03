@@ -1,6 +1,6 @@
 # Endings that follow the Recorder (design, Nov 21 2026)
 
-Status: design, except the NO choice on "YOU SURE?" (decision 1: built Nov 21, published the same evening together with the shared index, public commit 1ceeca5). **Nov 26, William changed the bubble:** every shift 5 photo now asks "ARE YOU SURE THIS PERSON IS ...?" with YES (files that photo) and NO (files nothing; the Recorder can take another). Nothing is withdrawn any more; a NO still counts in `save.refusals`, so the refusal signal below still exists, but refusing no longer costs the quota by itself. Waiting on William's answers (end of this file). The shared index has landed, so nothing else blocks the build.
+Status: design, except the NO choice on "YOU SURE?" (decision 1: built Nov 21, published the same evening together with the shared index, public commit 1ceeca5). **Nov 26, William changed the bubble:** every shift 5 photo now asks "ARE YOU SURE THIS PERSON IS ...?" with YES (files that photo) and NO (files nothing; the Recorder can take another). Nothing is withdrawn any more; a NO still counts in `save.refusals`, so the refusal signal below still exists, but refusing no longer costs the quota by itself. Waiting on William's answers (end of this file). The shared index has landed, so nothing else blocks the build. **Dec 3 (after the Dec 2 playtest): RECALLED is built**, triggered by running out of film short of the quota on any shift (William: running out of film should end your game): NOTICE OF RECALL ("UNIT OCR-7 RAN OUT OF FILM SHORT OF QUOTA ... IT WILL BE REISSUED"), the RECALLED stamp, then the screen powers down (`Ending` kind `recalled` in `screens.js`, lines `ending.recalled*`). Citations don't trigger it yet (decision 3).
 
 ## Why
 
@@ -39,7 +39,7 @@ The Office notices without explaining: the shift report gets a line such as "JUD
 | # | Outcome | When | The file closes with |
 | --- | --- | --- | --- |
 | 1 | EXPOSED | opened the back of the unit (shifts 5-6) | exists: light floods the film, INCIDENT REPORT, INCOMPLETE |
-| 2 | RECALLED | at a shift report, when citations reach 2 | the screen powers down at your current grade. "YOUR UNIT HAS BEEN RECALLED. IT WILL BE REISSUED." Stamp: RECALLED |
+| 2 | RECALLED | out of film short of the quota (built Dec 3); proposed too: at a shift report, when citations reach 2 | the screen powers down at your current grade. "THE UNIT HAS BEEN RECALLED. IT WILL BE REISSUED." Stamp: RECALLED |
 | 3 | WATCHED | shift 7, fixation of 4 or more | "SUBJECT 008 HAS BEEN RECORDED 6 TIMES. A COMPLAINT HAS BEEN FILED." Final picture: you, as another unit saw you: the self-portrait at 40×30 in two tones, "EXPOSURE 001 · RECORDER 4-02 · SOMEONE WHO DOES NOT BELONG" |
 | 4 | UNREADABLE | shift 7, refusals ≥ 2 and at least as many refusals as labels taught | "PROFILE OF THE RECORDER: INSUFFICIENT DATA." Stamp: UNREADABLE. Final: the unit is reissued; the title screen reads RECORDER 3-18 · REPORT FOR DUTY. The system carries on without you |
 | 5 | UNDER REVIEW | shift 7, mostly SUSPICION labels taught, and the self-profile lands on one of them | "THE RECORDER: DOES NOT BELONG 61% (EXP 008)." Stamp: UNDER REVIEW. Final: your self-portrait in the viewfinder, boxed and tagged with your own word, then CLEARANCE REVOKED. The model applies your judgement to you |

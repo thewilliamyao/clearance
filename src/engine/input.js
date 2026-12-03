@@ -19,6 +19,7 @@ export class Input {
     this.pressed = {};
     this.repeat = {};
     this.tapped = false; // a tap on the screen itself
+    this.tapAt = null; // ...and where, in the 320x240 picture's own pixels (null for a test's tap())
     this.onFirstGesture = null;
     this.gamepadPrev = {};
     this.listeners = [];
@@ -65,7 +66,18 @@ export class Input {
     const wheel = root.querySelector('#wheel');
     if (wheel) this.attachWheel(wheel);
     if (screenEl) {
-      screenEl.addEventListener('pointerdown', (e) => { e.preventDefault(); this.gesture(); this.tapped = true; });
+      // Where the tap landed, so a bubble's YES or NO, or a menu row, is the one under the finger
+      // (Dec 2 playtest: tapping NO filed the photo, KEEP SHOOTING ended the shift, because any
+      // tap counted as OK on whatever was highlighted).
+      screenEl.addEventListener('pointerdown', (e) => {
+        e.preventDefault(); this.gesture(); this.tapped = true;
+        const r = screenEl.getBoundingClientRect();
+        if (!r.width || !r.height) return;
+        // Turned a quarter right, the picture's x runs down the page and its y to the left.
+        const u = this.turned ? (e.clientY - r.top) / r.height : (e.clientX - r.left) / r.width;
+        const v = this.turned ? (r.right - e.clientX) / r.width : (e.clientY - r.top) / r.height;
+        this.tapAt = { x: u * 320, y: v * 240 };
+      });
       screenEl.addEventListener('contextmenu', (e) => e.preventDefault());
     }
   }
@@ -169,7 +181,7 @@ export class Input {
   // OK-like: the round button or a tap on the screen.
   confirm() { return !!this.pressed.OK || this.tapped; }
   any() { return BUTTONS.some((b) => this.pressed[b]) || this.tapped; }
-  endFrame() { this.pressed = {}; this.tapped = false; }
+  endFrame() { this.pressed = {}; this.tapped = false; this.tapAt = null; }
 }
 
 const btn = (pad, i) => !!(pad.buttons[i] && pad.buttons[i].pressed);
