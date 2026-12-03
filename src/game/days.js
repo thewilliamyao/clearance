@@ -10,6 +10,11 @@
 // memo, issueNote, show, quota and pick; William's edits are in content/edits.json (content.js).
 // {RECORDER} and {UNIT} in the text are filled in when it's shown (text.js). Memos keep to two lines
 // and issue notes to one (William, Dec 2: "the story texts are too much ... make them concise").
+// skip: the game steps over the shift (never the first or the last). Its module still comes in
+// the next shift's list and its issue with issuedBy, so only its requests are left out; the
+// Recorder sees the shifts numbered without it (shiftNo). DEV jumps and the controller's TRY can
+// still play it. Shift 4 since Dec 2 (William, for that day's demo: "pacing of this one feels
+// like it should be combined with shift 3").
 import { fill } from './text.js';
 
 export const DAYS = [
@@ -30,7 +35,7 @@ export const DAYS = [
     pick: [['person'], ['face'], ['two'], ['withbag', 'onphone'], ['far'], ['crowd', 'withanimal']], show: 3, quota: 2,
   },
   {
-    n: 4, code: 'SENTIMENT', modules: ['chroma', 'form', 'objects', 'faces', 'affect'], issue: { tone: 2 },
+    n: 4, code: 'SENTIMENT', skip: true, modules: ['chroma', 'form', 'objects', 'faces', 'affect'], issue: { tone: 2 },
     issueNote: 'FEELINGS HAVE SHADES: TONE III ISSUED.',
     memo: 'FACES ARE NOT ENOUGH. THE OFFICE IS INTERESTED IN HOW THEY FEEL. A HAPPY CITY IS AN ORDERLY CITY.',
     pick: [['smile'], ['nosmile'], ['away'], ['atyou'], ['eyesclosed', 'surprise']], show: 4, quota: 3,
@@ -56,6 +61,20 @@ export const DAYS = [
 ];
 
 export const LAST_DAY = DAYS.length;
+
+// Shifts the game plays (see skip above), the next one after shift n, and the number the
+// Recorder sees for shift n: with shift 4 skipped, PROFILE reads SHIFT 4 OF 6.
+export const isPlayed = (d) => !!d && (!d.skip || d.n === 1 || d.n === LAST_DAY);
+export function nextDay(n) {
+  for (let k = n + 1; k <= LAST_DAY; k++) if (isPlayed(DAYS[k - 1])) return k;
+  return LAST_DAY;
+}
+export function shiftNo(n) {
+  let c = 0;
+  for (const d of DAYS) if (d.n <= n && isPlayed(d)) c++;
+  return Math.max(1, c);
+}
+export const shiftCount = () => DAYS.filter(isPlayed).length;
 
 // A shift's name, memo or issue note as the unit shows it.
 export const shiftLine = (d, field) => fill(d[field] || '');
