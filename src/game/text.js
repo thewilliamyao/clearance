@@ -199,7 +199,7 @@ export const GROUPS = [
     off: L('OFF', 'Value.', { w: 60 }),
     erase: L('ERASE EVERYTHING', 'Row.', { w: 150 }),
     back: L('BACK', 'Row.', { w: 150 }),
-    shareQuestion: L('SHARE YOUR SHIFT 5 FILINGS WITH THE INDEX? EACH ONE GOES AS A 40×30 TWO-TONE PRINT WITH ITS LABEL, AND ANYONE CAN SEE IT. SHARE ONLY PEOPLE WHO AGREED TO BE PHOTOGRAPHED.', 'Question before sharing is turned on.', { w: 236, lines: 10 }),
+    shareQuestion: L('SHARE YOUR SHIFT {SHIFT} FILINGS WITH THE INDEX? EACH ONE GOES AS A 40×30 TWO-TONE PRINT WITH ITS LABEL, AND ANYONE CAN SEE IT. SHARE ONLY PEOPLE WHO AGREED TO BE PHOTOGRAPHED.', 'Question before sharing is turned on. {SHIFT} is the PROFILE shift as the unit numbers it (4 while shift 4 is skipped).', { w: 236, lines: 10 }, { SHIFT: 4 }),
     shareYes: L('SHARE', 'Its yes button.', { w: 100 }),
     shareNo: L('NOT NOW', 'Its no button.', { w: 100 }),
     shareHint: L('SHARE ONLY PEOPLE WHO AGREED TO BE PHOTOGRAPHED.', 'Red line under the list on the SHARE row.', { w: 312 }),

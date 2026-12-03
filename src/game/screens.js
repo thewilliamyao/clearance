@@ -954,7 +954,7 @@ export class Settings {
     else if (id === 'share') {
       if (s.share) { s.share = false; g.index.stop(); g.toast(t('settings.sharingOff')); }
       else return g.go('confirm', {
-        text: t('settings.shareQuestion'),
+        text: t('settings.shareQuestion', { SHIFT: shiftNo(5) }), // PROFILE, numbered as the unit shows it
         yes: t('settings.shareYes'), no: t('settings.shareNo'), onYes: () => { s.share = true; g.persist(); g.go('settings', this.from); }, onNo: () => g.go('settings', this.from),
       });
     }
