@@ -18,7 +18,7 @@ const data = await page.evaluate(async (LIVE) => {
   const { SENSORS, TONES } = await import('./src/game/tiers.js');
   const g = window.__clearance.game;
   const rgba = g.grabFrame(1);
-  const c = document.createElement('canvas'); c.width = 6 * 330 + 10; c.height = 5 * 250 + 10;
+  const c = document.createElement('canvas'); c.width = TONES.length * 330 + 10; c.height = SENSORS.length * 250 + 10;
   const ctx = c.getContext('2d'); ctx.fillStyle = '#111'; ctx.fillRect(0, 0, c.width, c.height);
   for (let si = 0; si < SENSORS.length; si++) for (let ti = 0; ti < TONES.length; ti++) {
     const s = SENSORS[si], col = g.dev.process(rgba, 320, 240, s.w, s.h, TONES[ti], g.theme, LIVE);

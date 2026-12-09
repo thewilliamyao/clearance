@@ -581,13 +581,14 @@ function lineField(key) {
 
 // --- shift pages ---------------------------------------------------------------------------
 // Where the film line lands on the work order (it must stay above ● ACCEPT ORDER), measured
-// with the work order's own layout (screens.js).
+// with the work order's own layout (screens.js). Every shift after the first may also carry a
+// one-shift card from the requisition form (SPARE ROLL…), a second band under the memo.
 function orderRoom(n) {
   const d = DAYS[n - 1];
   const L = wrapText(shiftLine(d, 'memo'), 284).length;
   const M = wrapText(t('order.modules', { LIST: d.modules.map((id) => MODULES[id].name).join(' · ') }), 284).length;
   const R = shownBy(d);
-  const filmY = orderFilmY(L, !!shiftLine(d, 'issueNote'), M, R);
+  const filmY = orderFilmY(L, (shiftLine(d, 'issueNote') ? 1 : 0) + (n > 1 ? 1 : 0), M, R);
   return { L, R, filmY, spare: orderSpare(filmY) };
 }
 function issued(n) {

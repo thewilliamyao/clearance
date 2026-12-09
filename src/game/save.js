@@ -17,7 +17,9 @@ export function defaultSave() {
     merit: 0,
     earned: 0, // all-time merit
     own: { sensor: 0, tone: 0, lens: 0, film: 0, tracking: 0 },
-    order: null, // { requests, quota, film, earned, shots, seed }
+    order: null, // { requests, quota, film, earned, shots, seed, boon }
+    offer: null, // the requisition form after a shift: { day, cards, taken } (requisitions.js)
+    boon: null, // a one-shift card signed for, waiting for the next work order: 'roll' | 'overtime' | 'waiver'
     exposures: 0,
     history: [],
     citations: 0,

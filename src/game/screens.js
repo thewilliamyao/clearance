@@ -3,12 +3,12 @@ import { W, H, hex, SCREENS } from '../engine/screen.js';
 import { THEMES } from '../engine/palette.js';
 import { fitText } from '../engine/font.js';
 import { desk, paper, rule, seal, header, stamp, list, notice, bar, dim, hints, drawText, textWidth, wrapText, tapOn, tapList, rowAt, LINE_H, GLYPH_H, ROW, BAR_H, TAG_H, HEADER_H } from './ui.js';
-import { SENSORS, TONES, LENSES, FILMS } from './tiers.js';
+import { SENSORS, TONES, LENSES, FILMS, TRACKS } from './tiers.js';
+import { ROLL, OVERTIME } from './requisitions.js';
 import { DAYS, LAST_DAY, shiftLine, shiftNo, shiftCount, nextDay, isPlayed } from './days.js';
 import { REQUESTS, requestText, requestShort, lookFor, liveNeed, LEARNED_LABEL } from './requests.js';
 import { t } from './text.js';
 import { heading, printColors, dayText, indexNo, PRINT_W, PRINT_H } from './shared-index.js';
-import { SHOP } from './game.js';
 import { MODULES, MODULE_ORDER, RUNTIME_MB } from '../vision/modules.js';
 import { analyzeCV, FOCUS } from '../vision/cv.js';
 
@@ -146,9 +146,11 @@ export class NoCamera {
 // =========================================================================== WORK ORDER
 // Where the work order's lines sit, shared with the controller (editor/) so its warnings match
 // the unit: the memo starts under the header; the film line has to end above ● ACCEPT ORDER.
+// notes: how many ▸ bands sit under the memo (the issue note, and a one-shift card signed for
+// on the last requisition form).
 export const ORDER = { top: 10 + HEADER_H + 4, note: GLYPH_H + 6, row: GLYPH_H + 3, accept: 222 };
-export function orderFilmY(memoLines, hasNote, modLines, nRequests) {
-  return ORDER.top + memoLines * LINE_H + 3 + (hasNote ? ORDER.note : 0) + modLines * LINE_H + 7 + LINE_H + 2 + nRequests * ORDER.row + 7;
+export function orderFilmY(memoLines, notes, modLines, nRequests) {
+  return ORDER.top + memoLines * LINE_H + 3 + (+notes || 0) * ORDER.note + modLines * LINE_H + 7 + LINE_H + 2 + nRequests * ORDER.row + 7;
 }
 export const orderSpare = (filmY) => ORDER.accept - 2 - GLYPH_H - filmY;
 export class Order {
@@ -174,14 +176,15 @@ export class Order {
     const g = this.g, scr = g.scr, P = g.P, d = g.dayDef, o = g.order;
     desk(scr, P);
     paper(scr, 10, 6, 300, 228, P);
-    const full = shiftLine(d, 'memo'), note = shiftLine(d, 'issueNote');
+    const full = shiftLine(d, 'memo');
+    const notes = [shiftLine(d, 'issueNote'), o && o.boon ? t(`order.${o.boon}`) : ''].filter(Boolean);
     header(scr, 16, 10, 288, t('order.title', { SHIFT: shiftNo(d.n), SHIFTS: shiftCount(), NAME: shiftLine(d, 'code') }), P);
     let y = ORDER.top;
     const memo = full.slice(0, this.chars());
     for (const l of wrapText(memo, 284)) { drawText(scr, l, 18, y, P.ink); y += LINE_H; }
     y = Math.max(y, ORDER.top + wrapText(full, 284).length * LINE_H) + 3;
     const show = this.view || this.t > this.memoTime();
-    if (show && note) { drawText(scr, '▸ ' + note, 18, y, P.paper, { bg: P.ink, pad: 2 }); y += ORDER.note; }
+    if (show) for (const note of notes) { drawText(scr, '▸ ' + note, 18, y, P.paper, { bg: P.ink, pad: 2 }); y += ORDER.note; }
     if (show) {
       const mods = d.modules.map((id) => {
         const s = g.modules.st[id];
@@ -880,87 +883,137 @@ export class Report {
   }
 }
 
-// =========================================================================== SHOP
+// =========================================================================== REQUISITIONS
+// After each shift the Office deals three requisition cards and the Recorder signs for one, if
+// their merit covers it, or keeps the merit (requisitions.js; William, Dec 9: "look more like
+// get a power up in rogue games like hades where you get 3 options and you get to choose 1").
+// Each card has a window: the live picture at the grade it gives (a sensor at its real pixel
+// size, so the sharper one shows), or a picture of what it is. ▴ ▾ (or ◂ ▸) move, OK signs for
+// the card or begins the next shift; a tap highlights a card or the button, a second tap takes it.
+export const CARD = { x: 10, w: 300, h: 54, ys: [39, 97, 155], win: 64, winH: 44, text: 77 };
+const BUTTON = { x: 10, y: 214, w: 300, h: 17 };
+const DEAL = (k) => 0.08 + k * 0.12; // when card k starts sliding in; it lands 0.2 s later
+const LIVE = new Set(['sensor', 'tone', 'lens', 'tracking']); // cards whose window shows the camera
 export class Shop {
-  constructor(g) { this.g = g; this.sel = 0; this.t = 0; }
-  enter() { this.sel = 0; this.t = 0; this.flash = 0; }
-  rows() { return [...SHOP.map((s) => ({ ...s })), { begin: true }]; }
+  constructor(g) { this.g = g; this.sel = 0; this.t = 0; this.stampT = -1; this.wins = []; this.winT = -1; }
+  enter() {
+    const g = this.g, o = g.offer(), can = o.cards.findIndex((c) => c.cost <= g.save.merit);
+    this.t = 0; this.stampT = -1; this.wins = []; this.winT = -1;
+    // The first card the Recorder can afford is highlighted; with none (or one signed for), the button.
+    this.sel = o.taken >= 0 || can < 0 ? o.cards.length : can;
+  }
+  dealt() { return this.t >= DEAL(Math.max(0, this.g.offer().cards.length - 1)) + 0.2; }
   update(dt) {
-    const g = this.g, i = g.input, rows = this.rows();
-    this.t += dt; this.flash = Math.max(0, this.flash - dt);
-    if (i.hit('UP')) { this.sel = (this.sel + rows.length - 1) % rows.length; g.sfx.move(); }
-    if (i.hit('DOWN')) { this.sel = (this.sel + 1) % rows.length; g.sfx.move(); }
-    // A tap highlights the row under the finger (its preview shows); a tap on the highlighted
-    // row requisitions it, or begins the next shift.
+    const g = this.g, i = g.input, o = g.offer(), n = o.cards.length, rows = n + 1;
+    const was = this.t;
+    this.t += dt;
+    for (let k = 0; k < n; k++) if (was < DEAL(k) + 0.2 && this.t >= DEAL(k) + 0.2) g.sfx.type(); // each card lands
+    if (!this.dealt()) {
+      if (i.hit('OK') || i.tapped) this.t = DEAL(n) + 0.2; // skip the deal
+      return;
+    }
+    if (i.hit('UP') || i.hit('LEFT')) { this.sel = (this.sel + rows - 1) % rows; g.sfx.move(); }
+    if (i.hit('DOWN') || i.hit('RIGHT')) { this.sel = (this.sel + 1) % rows; g.sfx.move(); }
     let go = i.hit('OK');
     if (i.tapped) {
       const k = tapOn(i.tapAt, this.boxes || [], 1);
       if (k === this.sel) go = true; else if (k >= 0) { this.sel = k; g.sfx.move(); }
     }
     if (!go) return;
-    const r = rows[this.sel];
-    if (r.begin) {
+    if (this.sel >= n) {
       g.sfx.confirm();
       if (g.day >= LAST_DAY) { g.go('title'); return; }
       g.nextShift(); g.go('order'); return;
     }
-    const res = g.buy(r.track);
-    if (res === 'ok' || res === 'issued') { g.sfx.stamp(); g.buzz(30); this.flash = 0.9; this.flashRow = this.sel; }
+    const res = g.take(this.sel);
+    if (res === 'ok') { g.sfx.stamp(); g.buzz(30); this.stampT = this.t; this.sel = n; }
     else if (res === 'poor') { g.sfx.deny(); g.toast(t('shop.poor')); }
-    else { g.sfx.deny(); g.toast(t('shop.maxed')); }
+    else { g.sfx.deny(); g.toast(t('shop.onlyOne')); }
   }
   draw() {
-    const g = this.g, scr = g.scr, P = g.P, rows = this.rows();
+    const g = this.g, scr = g.scr, P = g.P, o = g.offer(), n = o.cards.length;
     desk(scr, P);
-    paper(scr, 6, 6, 308, 228, P);
-    header(scr, 12, 10, 296, t('shop.title'), P, t('shop.merit', { MERIT: g.save.merit }));
-    let y = 10 + HEADER_H + 7;
-    const two = GLYPH_H + 3; // the second line of a row
-    this.boxes = []; // each row's highlight, for taps
-    rows.forEach((r, k) => {
-      const on = k === this.sel;
-      if (r.begin) {
-        const label = g.day >= LAST_DAY ? t('shop.done') : t('shop.begin', { NEXT: shiftNo(nextDay(g.day)) });
-        y += 4;
-        this.boxes[k] = { x: 12, y: y - 3, w: 164, h: GLYPH_H + 6 };
-        if (on) scr.rect(12, y - 3, 164, GLYPH_H + 6, P.ink);
-        drawText(scr, label, 18, y, on ? P.paper : P.ink);
-        return;
-      }
-      const tiers = g.trackDef(r.track), cur = g.tier(r.track), next = cur + 1;
-      this.boxes[k] = { x: 12, y: y - 3, w: 164, h: two + GLYPH_H + 6 };
-      if (on) scr.rect(12, y - 3, 164, two + GLYPH_H + 6, P.ink);
-      const fg = on ? P.paper : P.ink;
-      if (next >= tiers.length) {
-        drawText(scr, tiers[cur].name, 18, y, fg); drawText(scr, t('shop.max'), 172, y, fg, { align: 'right' });
-        drawText(scr, tiers[cur].spec || '', 18, y + two, on ? P.paper : P.mid);
-      } else {
-        drawText(scr, tiers[next].name, 18, y, fg);
-        drawText(scr, String(r.costs[next]), 172, y, fg, { align: 'right' });
-        drawText(scr, fitText(t('shop.now', { SPEC: tiers[next].spec, CURRENT: tiers[cur].spec || t('shop.off') }), 152), 18, y + two, on ? P.paper : P.mid);
-      }
-      if (this.flash > 0 && this.flashRow === k) stamp(scr, [[t('shop.approved'), 1]], 140, y + 6, P.stamp, { seed: k + 3, angle: -0.2 });
-      y += two + GLYPH_H + 7;
+    paper(scr, 6, 4, 308, 31, P);
+    header(scr, 12, 7, 296, t('shop.title'), P, t('shop.merit', { MERIT: g.save.merit }));
+    // The live windows are developed ten times a second, not every frame.
+    if (this.winT < 0 || g.t - this.winT >= 0.1) { this.winT = g.t; this.wins = o.cards.map((c) => cardLive(g, c)); }
+    this.boxes = []; // each card and the button, for taps
+    o.cards.forEach((c, k) => {
+      const y = CARD.ys[k];
+      this.boxes[k] = { x: CARD.x - 3, y, w: CARD.w + 3, h: CARD.h };
+      const p = Math.max(0, Math.min(1, (this.t - DEAL(k)) / 0.2));
+      if (p <= 0) return;
+      const on = k === this.sel && this.dealt();
+      const x = CARD.x - (on ? 3 : 0) + Math.round((1 - p) * (1 - p) * 330); // slides in from the right; the highlighted card stands out
+      drawCard(g, scr, P, c, x, y, on, c.cost <= g.save.merit || o.taken === k, this.wins[k]);
+      if (o.taken >= 0 && o.taken !== k) dim(scr, P, x, y, CARD.w + 3, CARD.h + 3);
+      if (o.taken === k) stamp(scr, [[t('shop.approved'), 1]], x + CARD.w - 56, y + 33, P.stamp, { seed: k + 3, angle: -0.18, reveal: this.stampT < 0 ? 1 : Math.min(1, (this.t - this.stampT) * 6) });
     });
-    // Live preview of the highlighted grade.
-    const r = rows[this.sel];
-    let s = g.sensor, tn = g.tone, cap = t('shop.preview', { WHAT: t('shop.current') });
-    if (r && !r.begin) {
-      const next = Math.min(g.tier(r.track) + 1, g.trackDef(r.track).length - 1);
-      if (r.track === 'sensor') { s = SENSORS[next]; cap = t('shop.preview', { WHAT: SENSORS[next].name }); }
-      if (r.track === 'tone') { tn = TONES[next]; cap = t('shop.preview', { WHAT: TONES[next].name }); }
+    if (!n) {
+      paper(scr, 10, 96, 300, 40, P);
+      wrapText(t('shop.none'), 280).slice(0, 2).forEach((l, k) => drawText(scr, l, W / 2, 106 + k * LINE_H, P.ink, { align: 'center' }));
     }
-    scr.rect(183, 37, 124, 94, P.ink);
-    if (g.camera.ready) g.renderLive(1, s, tn, [185, 39, 120, 90]); else g.noSignal([185, 39, 120, 90]);
-    drawText(scr, cap, 245, 136, P.ink, { align: 'center' });
-    const lines = wrapText(shopNote(r), 120);
-    lines.forEach((l, k) => drawText(scr, l, 185, 150 + k * LINE_H, P.mid));
+    const B = BUTTON, on = this.sel >= n;
+    const label = g.day >= LAST_DAY ? t('shop.done') : t(o.taken >= 0 || !n ? 'shop.begin' : 'shop.keep', { NEXT: shiftNo(nextDay(g.day)) });
+    this.boxes[n] = { x: B.x, y: B.y, w: B.w, h: B.h };
+    if (on) scr.rect(B.x, B.y, B.w, B.h, P.paper); else scr.frame(B.x, B.y, B.w, B.h, P.paper);
+    drawText(scr, label, B.x + B.w / 2, B.y + 4, on ? P.ink : P.paper, { align: 'center' });
     for (const x of g.toasts) notice(scr, x.text, P, 104);
   }
 }
-function shopNote(r) {
-  if (!r || r.begin) return t('shop.beginNote');
-  return t(`shop.${r.track}Note`);
+
+// One card: the window, the name and the cost on the top line (the cost red when the Recorder
+// has less), what it gives, and the Office's note.
+function drawCard(g, scr, P, c, x, y, on, can, live) {
+  const w = CARD.w, h = CARD.h, wx = x + 5, wy = y + 5, ww = CARD.win, wh = CARD.winH;
+  paper(scr, x, y, w, h, P);
+  if (on) scr.frame(x + 1, y + 1, w - 2, h - 2, P.ink);
+  scr.rect(wx - 1, wy - 1, ww + 2, wh + 2, P.ink);
+  cardWindow(g, scr, P, c, live, wx, wy, ww, wh);
+  if (!can) scr.checker(wx, wy, ww, wh, P.paper);
+  const tx = x + CARD.text, tw = w - CARD.text - 6, cost = t('shop.cost', { COST: c.cost });
+  if (on) scr.rect(tx - 3, y + 3, w - CARD.text, GLYPH_H + 4, P.ink);
+  const fg = on ? P.paper : can ? P.ink : P.mid;
+  drawText(scr, fitText(cardName(c), tw - textWidth(cost) - 6), tx, y + 5, fg);
+  drawText(scr, cost, x + w - 6, y + 5, can ? fg : P.stamp, { align: 'right' });
+  drawText(scr, fitText(cardSpec(g, c), tw), tx, y + 17, P.mid);
+  wrapText(cardNote(c), tw).slice(0, 2).forEach((l, k) => drawText(scr, l, tx, y + 29 + k * LINE_H, can ? P.ink : P.mid));
+}
+const cardName = (c) => (c.kind === 'up' ? TRACKS[c.track][c.grade].name : t(`shop.${c.id}`));
+const cardNote = (c) => t(c.kind === 'up' ? `shop.${c.track}Note` : `shop.${c.id}Note`);
+function cardSpec(g, c) {
+  if (c.kind !== 'up') return t('shop.once');
+  const def = TRACKS[c.track][c.grade], cur = TRACKS[c.track][c.from !== undefined ? c.from : g.tier(c.track)];
+  return t('shop.now', { SPEC: def.spec || def.name, CURRENT: cur.spec || t('shop.off') });
+}
+// The live picture a card's window shows: the camera at the grade it gives.
+function cardLive(g, c) {
+  if (c.kind !== 'up' || !LIVE.has(c.track) || !g.camera.ready) return null;
+  return g.develop(c.track === 'lens' ? LENSES[c.grade].zoom : 1, c.track === 'sensor' ? SENSORS[c.grade] : g.sensor, c.track === 'tone' ? TONES[c.grade] : g.tone);
+}
+function cardWindow(g, scr, P, c, live, x, y, w, h) {
+  if (c.kind === 'up' && LIVE.has(c.track)) {
+    if (!live) { g.noSignal([x, y, w, h]); return; }
+    // A sensor shows a piece of the picture at its real pixel size; the rest show all of it.
+    if (c.track === 'sensor') scr.blitWindow(live.colors, live.w, live.h, x, y, w, h, W / live.w);
+    else scr.blitTo(live.colors, live.w, live.h, x, y, w, h);
+    if (c.track === 'lens') drawText(scr, `${LENSES[c.grade].zoom}×`, x + w - 3, y + h - GLYPH_H - 2, P.paper, { align: 'right', bg: P.ink, pad: 1 });
+    if (c.track === 'tracking') scr.brackets(x + 16, y + 9, w - 33, h - 19, P.stamp, 4);
+    return;
+  }
+  scr.rect(x, y, w, h, P.paper);
+  const big = (s, color, yy = y + ((h - 14) >> 1)) => drawText(scr, s, x + (w >> 1), yy, color, { align: 'center', scale: 2, font: 'stamp' });
+  if (c.track === 'film' || c.id === 'roll') {
+    // A strip of film with the roll's size (or the spare exposures) on it.
+    scr.rect(x, y + 6, w, h - 12, P.ink);
+    for (let k = 2; k < w - 3; k += 6) { scr.rect(x + k, y + 8, 3, 3, P.paper); scr.rect(x + k, y + h - 11, 3, 3, P.paper); }
+    big(c.id === 'roll' ? `+${ROLL}` : String(FILMS[c.grade].n), P.paper);
+  } else if (c.id === 'overtime') big(`×${OVERTIME}`, P.stamp);
+  else if (c.id === 'waiver') {
+    // A form with one line struck off.
+    for (let k = 0; k < 4; k++) rule(scr, x + 8, x + w - 9, y + 9 + k * 9, P);
+    big('−1', P.stamp);
+  }
 }
 
 // =========================================================================== SETTINGS

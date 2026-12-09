@@ -260,7 +260,7 @@ export async function run(test) {
     assert.deepEqual(r.warnings, []);
     for (let s = 1; s < 30; s++) { const o = makeOrder(1, seeded(s), []); assert.equal(o.requests.length, 4); assert.equal(o.quota, 3); }
     r = applyContent({ v: 1, shifts: { 1: { show: 9 }, 2: { show: 2, quota: 3 } } });
-    assert.ok(r.warnings.some((w) => /shift 1: show must be 1 to 6/.test(w)), r.warnings.join());
+    assert.ok(r.warnings.some((w) => w.includes(`shift 1: show must be 1 to ${DAYS[0].pick.length}`)), r.warnings.join());
     assert.ok(r.warnings.some((w) => /shift 2: quota must be 1 to 2/.test(w)), r.warnings.join());
     assert.equal(shownBy(DAYS[0]), 3, 'a bad show is ignored');
     assert.equal(DAYS[1].quota, 2);

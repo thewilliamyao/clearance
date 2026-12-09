@@ -15,18 +15,23 @@
 // Recorder sees the shifts numbered without it (shiftNo). DEV jumps and the controller's TRY can
 // still play it. Shift 4 since Dec 2 (William, for that day's demo: "pacing of this one feels
 // like it should be combined with shift 3").
+// Out of the pools since Dec 9: CIRCLE (shift 1) and BOOK (shift 2), whose detection didn't
+// hold up in the playtests (William: "take out circle and book because these detections are
+// not working as well"). Both requests still exist, so the controller can put them back.
+// issue: since Dec 9 the picture tops out at SENSOR IV and TONE IV (tiers.js), issued by
+// shifts 5 and 6; the last shift issues only the zoom.
 import { fill } from './text.js';
 
 export const DAYS = [
   {
     n: 1, code: 'ORIENTATION', modules: ['chroma', 'form'],
     memo: 'WELCOME, RECORDER {RECORDER}. TWO TONES ARE SUFFICIENT. PHOTOGRAPH WHAT IS REQUESTED, NOTHING MORE.',
-    pick: [['red', 'blue'], ['rect'], ['circle'], ['light'], ['nothing'], ['green', 'yellow']], show: 3, quota: 2,
+    pick: [['red', 'blue'], ['rect'], ['light'], ['nothing'], ['green', 'yellow']], show: 3, quota: 2,
   },
   {
     n: 2, code: 'INVENTORY', modules: ['chroma', 'form', 'objects'],
     memo: 'YOUR UNIT NOW KNOWS EIGHTY KINDS OF THING. WHAT IT DOES NOT KNOW IS NOT ON RECORD.',
-    pick: [['chair', 'cup', 'book', 'screen'], ['plant', 'clock', 'food', 'cup'], ['vehicle', 'street', 'bag'], ['animal'], ['triangle', 'sym'], ['screen', 'chair', 'vehicle', 'street']], show: 3, quota: 2,
+    pick: [['chair', 'cup', 'screen'], ['plant', 'clock', 'food', 'cup'], ['vehicle', 'street', 'bag'], ['animal'], ['triangle', 'sym'], ['screen', 'chair', 'vehicle', 'street']], show: 3, quota: 2,
   },
   {
     n: 3, code: 'CENSUS', modules: ['chroma', 'form', 'objects', 'faces'], issue: { sensor: 2 },
@@ -47,14 +52,14 @@ export const DAYS = [
     pick: [['sadness', 'tired'], ['alone', 'waiting'], ['notbelong'], ['suspicious', 'outofplace'], ['hurry', 'abandoned', 'hiding'], ['waiting', 'alone', 'hiding']], show: 5, quota: 3,
   },
   {
-    n: 6, code: 'CONTINUITY', modules: ['chroma', 'form', 'objects', 'faces', 'affect', 'intent'], issue: { tone: 4 },
-    issueNote: 'THE OFFICE SEES IN COLOUR: CHROMA ISSUED.',
+    n: 6, code: 'CONTINUITY', modules: ['chroma', 'form', 'objects', 'faces', 'affect', 'intent'], issue: { tone: 3 },
+    issueNote: 'THE OFFICE SEES EVERY SHADE: TONE IV ISSUED.',
     memo: 'YOUR UNIT REMEMBERS EVERY SUBJECT. FIND THEM AGAIN.',
     pick: [['again'], ['again'], ['unaware'], ['seen'], ['place']], show: 5, quota: 3,
   },
   {
-    n: 7, code: 'REVIEW', modules: ['chroma', 'form', 'objects', 'faces', 'affect', 'intent'], issue: { sensor: 4, tone: 5, lens: 2 },
-    issueNote: 'FULL CLEARANCE: SENSOR V, TRUE COLOUR, LENS III.',
+    n: 7, code: 'REVIEW', modules: ['chroma', 'form', 'objects', 'faces', 'affect', 'intent'], issue: { lens: 2 },
+    issueNote: 'FULL CLEARANCE: SENSOR IV, TONE IV, LENS III.',
     memo: 'YOUR SERVICE IS UNDER REVIEW. ONE REQUEST REMAINS.',
     pick: [['self']], show: 1, quota: 1,
   },

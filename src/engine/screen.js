@@ -189,6 +189,22 @@ export class Screen {
     }
   }
 
+  // A window onto a w*h picture drawn `scale` screen pixels per picture pixel: the rectangle
+  // (dx, dy, dw, dh) shows the middle of it, at the size it would have full screen.
+  blitWindow(colors, w, h, dx, dy, dw, dh, scale) {
+    const buf = this.buf, ox = Math.round((w * scale - dw) / 2), oy = Math.round((h * scale - dh) / 2);
+    for (let y = 0; y < dh; y++) {
+      const ty = dy + y;
+      if (ty < 0 || ty >= H) continue;
+      const sy = Math.max(0, Math.min(h - 1, Math.floor((oy + y) / scale)));
+      for (let x = 0; x < dw; x++) {
+        const tx = dx + x;
+        if (tx < 0 || tx >= W) continue;
+        buf[ty * W + tx] = colors[sy * w + Math.max(0, Math.min(w - 1, Math.floor((ox + x) / scale)))];
+      }
+    }
+  }
+
   // Swap colour a for b inside a rectangle (used for inverted text and flash effects).
   invert(x, y, w, h, a, b) {
     const x0 = Math.max(0, x | 0), y0 = Math.max(0, y | 0);

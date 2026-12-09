@@ -290,10 +290,10 @@ const upright = { viewport: { width: 390, height: 664 }, deviceScaleFactor: 2, i
   await page.evaluate(() => {
     const g = window.__clearance.game;
     g.jumpTo(3); g.save.phase = 'field'; g.closeShift(); g.save.phase = 'shop'; g.go('shop');
-    const shop = g.screens.shop; shop.sel = shop.rows().length - 1; // BEGIN SHIFT
+    g.screens.shop.sel = g.offer().cards.length; // the button under the cards: BEGIN SHIFT
   });
   const shop = await words();
-  await page.waitForTimeout(300);
+  await page.waitForTimeout(800); // the cards are dealt (an OK before that only finishes the deal)
   await page.evaluate(() => window.__clearance.press('OK'));
   await page.waitForTimeout(600);
   const next = await words();
@@ -425,6 +425,27 @@ for (const view of [{ name: 'sideways', viewport: { width: 844, height: 390 } },
   if (s.state !== 'report' || !s.closed) fail(`${tag}: END SHIFT went to ${s.state}`);
   await shot('report-praise');
 
+  // The requisition form (Dec 9): a tap highlights a card, a second signs for it; another card
+  // is refused; the button begins the next shift.
+  await page.waitForTimeout(400);
+  await tapAt(160, 120, 1000);
+  const form = await ev(() => { const g = window.__clearance.game; g.save.merit = 999; return { state: g.stateName, boxes: g.screens.shop.boxes, cards: g.save.offer && g.save.offer.cards }; });
+  if (form.state !== 'shop' || !form.cards || form.cards.length !== 3) fail(`${tag}: the report led to ${form.state} with ${form.cards ? form.cards.length : 'no'} cards`);
+  else {
+    await tapAt(...mid(form.boxes[1]));
+    const f1 = await ev(() => ({ sel: window.__clearance.game.screens.shop.sel, taken: window.__clearance.game.save.offer.taken }));
+    await tapAt(...mid(form.boxes[1]), 400);
+    const f2 = await ev(() => ({ taken: window.__clearance.game.save.offer.taken, merit: window.__clearance.game.save.merit }));
+    if (f1.sel !== 1 || f1.taken !== -1 || f2.taken !== 1 || f2.merit !== 999 - form.cards[1].cost) fail(`${tag}: card taps: ${JSON.stringify(f1)} then ${JSON.stringify(f2)}, wanted the second card highlighted, then signed for`);
+    await shot('requisition-signed');
+    await tapAt(...mid(form.boxes[0])); await tapAt(...mid(form.boxes[0]), 400);
+    const f3 = await ev(() => ({ taken: window.__clearance.game.save.offer.taken, merit: window.__clearance.game.save.merit }));
+    if (f3.taken !== 1 || f3.merit !== f2.merit) fail(`${tag}: a second card was signed for ${JSON.stringify(f3)}`);
+    await tapAt(...mid(form.boxes[3])); await tapAt(...mid(form.boxes[3]), 600);
+    const f4 = await ev(() => ({ state: window.__clearance.game.stateName, day: window.__clearance.game.day }));
+    if (f4.state !== 'order' || f4.day !== 2) fail(`${tag}: BEGIN SHIFT went to ${JSON.stringify(f4)}`);
+  }
+
   // Shift 5's ARE YOU SURE ...? (the verdict is stubbed so every photo asks): a tap beside the
   // buttons and the shutter don't answer; NO files nothing and pays nothing; YES files.
   await ev(() => {
@@ -513,7 +534,7 @@ for (const view of [{ name: 'sideways', viewport: { width: 844, height: 390 } },
     if (colour.grey > 0.99) fail('SCREEN COLOUR: the picture is still grey');
     console.log(`screen setting         ${modes.join(' → ')}`);
   }
-  console.log(`${tag.padEnd(22)} picture tap shot nothing, list rows, question, quota bubble, YES/NO, film low 2 and 1, RECALLED`);
+  console.log(`${tag.padEnd(22)} picture tap shot nothing, list rows, question, quota bubble, requisition cards, YES/NO, film low 2 and 1, RECALLED`);
   await ctx.close();
 }
 

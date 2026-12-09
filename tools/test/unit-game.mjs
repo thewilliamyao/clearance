@@ -2,6 +2,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DAYS, makeOrder, seeded, issuedBy, shownBy, isPlayed, nextDay, shiftNo, shiftCount, LAST_DAY } from '../../src/game/days.js';
+import { SENSORS, TONES, LENSES, TRACKS, clampTier } from '../../src/game/tiers.js';
+import { makeOffer, takeCard, startWith, COSTS, BOONS, ROLL, OVERTIME } from '../../src/game/requisitions.js';
+import { defaultSave } from '../../src/game/save.js';
 import { REQUESTS, judgeSelected, requestText, learnedFrom, LEARNED_LABEL, ASK } from '../../src/game/requests.js';
 import { rankIn } from '../../src/vision/clip.js';
 import { allPrompts, CONCEPTS } from '../../src/data/prompts.js';
@@ -46,10 +49,77 @@ export async function run(test) {
   await test('memos fit the work order', () => {
     for (const d of DAYS) assert.ok(wrapText(d.memo, 284).length <= 6, `shift ${d.n} memo too long`);
   });
-  await test('issued grades only go up', () => {
+  await test('issued grades only go up, to the top grade and no further', () => {
     let prev = issuedBy(1);
     for (let n = 2; n <= DAYS.length; n++) { const cur = issuedBy(n); for (const k of Object.keys(cur)) assert.ok(cur[k] >= prev[k]); prev = cur; }
-    assert.equal(issuedBy(7).tone, 5);
+    // Since Dec 9 the picture stops at 160x120 in 8 tones (William: keep the pixelated look).
+    const top = issuedBy(LAST_DAY);
+    assert.equal(top.sensor, SENSORS.length - 1); assert.equal(top.tone, TONES.length - 1); assert.equal(top.lens, LENSES.length - 1);
+    assert.deepEqual([SENSORS.at(-1).w, SENSORS.at(-1).h, TONES.at(-1).levels], [160, 120, 8]);
+    assert.ok(!TONES.some((x) => x.color), 'no colour grade');
+    for (const d of DAYS) for (const [k, v] of Object.entries(d.issue || {})) assert.ok(v < TRACKS[k].length, `shift ${d.n} issues ${k} ${v}`);
+    for (const k of Object.keys(TRACKS)) assert.equal(clampTier(k, 9), TRACKS[k].length - 1, 'an old save\'s grade reads as the top one');
+  });
+  await test('CIRCLE and BOOK are out of the work orders, still in the game', () => {
+    for (const d of DAYS) for (const opts of d.pick) assert.ok(!opts.includes('circle') && !opts.includes('book'), `shift ${d.n}`);
+    assert.ok(REQUESTS.circle && REQUESTS.book);
+  });
+  await test('the requisition form: three cards, upgrades first, one that can be afforded', () => {
+    for (let day = 1; day < LAST_DAY; day++) for (let s = 1; s < 40; s++) {
+      const save = defaultSave(); save.day = day; save.merit = (s * 37) % 260;
+      if (s % 3 === 0) save.own = { sensor: 1, tone: 2, lens: 1, film: 3, tracking: 1 };
+      const o = makeOffer(save, seeded(s * 104729 + day));
+      assert.equal(o.day, day); assert.equal(o.taken, -1);
+      assert.ok(o.cards.length >= 1 && o.cards.length <= 3, `shift ${day}: ${o.cards.length} cards`);
+      const ids = o.cards.map((c) => c.kind === 'up' ? c.track : c.id);
+      assert.equal(new Set(ids).size, ids.length, 'no card twice');
+      const k = o.cards.findIndex((c) => c.kind === 'boon');
+      assert.ok(k < 0 || o.cards.slice(k).every((c) => c.kind === 'boon'), 'upgrades before the one-shift card');
+      const next = nextDay(day), issued = issuedBy(next);
+      for (const c of o.cards) {
+        if (c.kind === 'up') {
+          // The grade above what the Recorder has or will be issued; never past the top.
+          assert.equal(c.grade, clampTier(c.track, Math.max(save.own[c.track], issued[c.track] || 0)) + 1);
+          assert.equal(c.from, clampTier(c.track, Math.max(save.own[c.track], issuedBy(day)[c.track] || 0)), 'what the unit has now');
+          assert.ok(c.grade < TRACKS[c.track].length);
+          assert.equal(c.cost, COSTS[c.track][c.grade]);
+        } else {
+          assert.ok(BOONS[c.id] && BOONS[c.id].ok(next));
+          assert.equal(c.cost, BOONS[c.id].cost(next));
+        }
+      }
+      // Something on the form is affordable whenever any card could be.
+      const all = makeOffer({ ...save, merit: 1e9 }, seeded(1)).cards.length;
+      if (all && save.merit >= 20) assert.ok(o.cards.some((c) => c.cost <= save.merit), `shift ${day}, merit ${save.merit}: ${ids}`);
+    }
+    // No overtime before THE RECORDER (no merit), no waiver on a quota of 1, nothing after it.
+    const before = defaultSave(); before.day = 6; before.merit = 999;
+    for (let s = 1; s < 30; s++) assert.ok(!makeOffer(before, seeded(s)).cards.some((c) => c.id === 'overtime' || c.id === 'waiver'));
+    const last = defaultSave(); last.day = LAST_DAY; last.merit = 999;
+    assert.deepEqual(makeOffer(last, seeded(1)).cards, []);
+  });
+  await test('signing for a card: one per form, merit permitting', () => {
+    const save = defaultSave(); save.day = 2; save.merit = 50;
+    const o = { day: 2, taken: -1, cards: [{ kind: 'up', track: 'tone', grade: 1, cost: 30 }, { kind: 'up', track: 'lens', grade: 1, cost: 60 }, { kind: 'boon', id: 'roll', cost: 20 }] };
+    assert.equal(takeCard(save, o, 1), 'poor');
+    assert.equal(save.merit, 50);
+    assert.equal(takeCard(save, o, 0), 'ok');
+    assert.equal(save.merit, 20); assert.equal(save.own.tone, 1); assert.equal(o.taken, 0);
+    assert.equal(takeCard(save, o, 2), 'taken', 'one card per form');
+    assert.equal(save.boon, null);
+    const s2 = defaultSave(); s2.merit = 20;
+    const o2 = { day: 2, taken: -1, cards: [{ kind: 'boon', id: 'roll', cost: 20 }] };
+    assert.equal(takeCard(s2, o2, 0), 'ok'); assert.equal(s2.boon, 'roll'); assert.equal(s2.merit, 0);
+    assert.equal(takeCard(s2, o2, 5), 'none');
+  });
+  await test('a one-shift card goes on the next work order', () => {
+    const order = () => ({ requests: [{}, {}, {}], quota: 2, film: 6, filmMax: 6 });
+    assert.deepEqual(startWith(order(), null), order());
+    const r = startWith(order(), 'roll'); assert.equal(r.film, 6 + ROLL); assert.equal(r.filmMax, 6 + ROLL); assert.equal(r.boon, 'roll');
+    assert.equal(startWith(order(), 'waiver').quota, 1);
+    assert.equal(startWith({ ...order(), quota: 1 }, 'waiver').quota, 1, 'never below one');
+    const o = startWith(order(), 'overtime'); assert.equal(o.boon, 'overtime'); assert.equal(o.quota, 2); assert.equal(o.film, 6);
+    assert.equal(OVERTIME, 1.5);
   });
   await test('dynamic request text', () => assert.equal(requestText({ key: 'again', arg: 12 }), 'THE SUBJECT OF EXPOSURE #012 AGAIN'));
   await test('a photo is judged only for the selected request', () => {

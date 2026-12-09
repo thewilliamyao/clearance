@@ -7,9 +7,9 @@ import { THEMES, themeColors, STAMP } from '../src/engine/palette.js';
 import { drawText, textWidth, wrapText, fitText, glyphChars, TYPE, STAMP_FACE } from '../src/engine/font.js';
 import { stamp, dim, notice } from '../src/game/ui.js';
 import * as S from '../src/game/screens.js';
-import { TRACKS } from '../src/game/game.js';
 import { DAYS, LAST_DAY, makeOrder, seeded, issuedBy } from '../src/game/days.js';
-import { SENSORS, TONES, LENSES, FILMS } from '../src/game/tiers.js';
+import { SENSORS, TONES, LENSES, FILMS, TRACKS, clampTier } from '../src/game/tiers.js';
+import { makeOffer } from '../src/game/requisitions.js';
 import { REQUESTS } from '../src/game/requests.js';
 import { INDEX_LABELS } from '../src/game/labels.js';
 import { t, fill } from '../src/game/text.js';
@@ -136,7 +136,7 @@ export class FakeGame {
     const { requests, quota } = makeOrder(this.day, seeded(seed * 7919 + this.day), []);
     return { requests, quota, film: FILMS[this.tier('film')].n, filmMax: FILMS[this.tier('film')].n, earned: 0, shots: 0, seed, day: this.day };
   }
-  tier(track) { return Math.max(0, this.save.own[track] || 0); }
+  tier(track) { return clampTier(track, this.save.own[track] || 0); }
   trackDef(track) { return TRACKS[track]; }
   get sensor() { return SENSORS[this.tier('sensor')]; }
   get tone() { return TONES[this.tier('tone')]; }
@@ -152,6 +152,10 @@ export class FakeGame {
     return true;
   }
   noSignal([x, y, w, h] = [0, 0, W, H]) { this.scr.rect(x, y, w, h, P.ink); }
+  // The requisition cards' windows show the stand-in scene; the cards are the ones this shift
+  // could deal (a fixed draw, so the preview doesn't change on every redraw).
+  develop() { return { colors: SCENE.px, w: SCENE.w, h: SCENE.h }; }
+  offer() { return this._offer || (this._offer = makeOffer(this.save, seeded(this.day * 7919))); }
   done() { this.scr.present(); return this.canvas; }
 }
 
@@ -236,7 +240,7 @@ export const SCREENS = {
   },
   shop(n) {
     const g = new FakeGame(n); g.camera.ready = true;
-    const s = new S.Shop(g); s.sel = 0; s.t = 0; s.flash = 0; s.draw();
+    const s = new S.Shop(g); s.enter(); s.t = 5; s.draw();
     return g.done();
   },
   settings(n) {

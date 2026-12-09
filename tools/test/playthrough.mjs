@@ -116,11 +116,20 @@ await press('DOWN', 120);
 await press('OK', 400); await expect('confirm', 'end shift → confirm'); await shot('confirm-end');
 await press('LEFT'); await press('OK', 600); await expect('report', 'confirm → report');
 await page.waitForTimeout(1200); await shot('report');
+// The requisition form (Dec 9): three cards dealt, sign for one, a second is refused.
+await page.waitForTimeout(700); // the cards are dealt
 await press('OK', 500); await expect('shop', 'report → shop'); await shot('shop');
-await ev(() => { window.__clearance.game.save.merit = 300; });
-await press('OK', 500); await shot('shop-bought-sensor');
-await press('DOWN'); await press('OK', 500); await shot('shop-bought-tone');
-for (let k = 0; k < 4; k++) await press('DOWN', 120);
+const form = await ev(() => { const g = window.__clearance.game; g.save.merit = 300; g.screens.shop.sel = 0; return JSON.parse(JSON.stringify(g.save.offer)); });
+if (!form || form.cards.length !== 3) errors.push(`the requisition form dealt ${form ? form.cards.length : 'no'} cards, wanted 3`);
+await page.waitForTimeout(700);
+await press('OK', 600); await shot('shop-signed');
+const signed = await ev(() => { const g = window.__clearance.game; return { taken: g.save.offer.taken, merit: g.save.merit, own: g.save.own, boon: g.save.boon, sel: g.screens.shop.sel }; });
+if (signed.taken !== 0 || signed.merit !== 300 - form.cards[0].cost) errors.push(`signing for the first card: taken ${signed.taken}, merit ${signed.merit}`);
+const c0 = form.cards[0];
+if (c0.kind === 'up' ? signed.own[c0.track] !== c0.grade : signed.boon !== c0.id) errors.push(`the first card (${JSON.stringify(c0)}) did not reach the unit`);
+await press('UP', 150); await press('OK', 500);
+if ((await ev(() => window.__clearance.game.save.offer.taken)) !== 0 || (await ev(() => window.__clearance.game.save.merit)) !== signed.merit) errors.push('a second card was signed for');
+await press('DOWN', 150);
 await press('OK', 800); await expect('order', 'shop → order day 2');
 await page.waitForTimeout(400); await press('OK', 400); await press('OK', 500);
 await expect('field', 'day 2 field');
