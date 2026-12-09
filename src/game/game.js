@@ -2,8 +2,9 @@
 import { W, H } from '../engine/screen.js';
 import { THEMES, themeColors, STAMP } from '../engine/palette.js';
 import { Developer } from '../engine/develop.js';
-import { SENSORS, TONES, LENSES, FILMS, SENSOR_BONUS } from './tiers.js';
+import { SENSORS, TONES, LENSES, FILMS, TRACKS, SENSOR_BONUS, clampTier } from './tiers.js';
 import { DAYS, LAST_DAY, issuedBy, makeOrder, seeded, isPlayed, nextDay, shiftNo } from './days.js';
+import { makeOffer, takeCard, startWith, OVERTIME } from './requisitions.js';
 import { REQUESTS, judgeSelected, requestText, learnedFrom, LEARNED_LABEL } from './requests.js';
 import { loadSave, writeSave, defaultSave, PhotoStore, TRY_SAVE, TRY_DB } from './save.js';
 import { Modules } from '../vision/modules.js';
@@ -11,17 +12,12 @@ import { packEmb } from '../vision/clip.js';
 import { SharedIndex } from './shared-index.js';
 import * as S from './screens.js';
 
-const TRACKS = { sensor: SENSORS, tone: TONES, lens: LENSES, film: FILMS, tracking: [{ name: 'TRACKING OFF' }, { name: 'TRACKING', spec: 'LIVE OBJECT BOXES' }] };
-// Merit for a filing: the request's merit, more for a sharper sensor, up to +25% for a clear match.
-const meritFor = (def, sensor, score) => (def && def.merit ? Math.round(def.merit * SENSOR_BONUS[sensor] * (1 + 0.25 * Math.max(0, Math.min(1, (score - 0.5) / 0.5)))) : 0);
-
-export const SHOP = [
-  { track: 'sensor', costs: [0, 40, 90, 160, 260] },
-  { track: 'tone', costs: [0, 30, 80, 140, 220, 320] },
-  { track: 'lens', costs: [0, 60, 140] },
-  { track: 'film', costs: [0, 40, 90, 160] },
-  { track: 'tracking', costs: [0, 80] },
-];
+// Merit for a filing: the request's merit, more for a sharper sensor, up to +25% for a clear
+// match, half again on an OVERTIME shift (a requisition card). A photo taken at a grade the
+// game no longer has (SENSOR V, before Dec 9) pays as the top one.
+const meritFor = (def, sensor, score, order) => (def && def.merit
+  ? Math.round(def.merit * SENSOR_BONUS[clampTier('sensor', sensor)] * (1 + 0.25 * Math.max(0, Math.min(1, (score - 0.5) / 0.5))) * (order && order.boon === 'overtime' ? OVERTIME : 1))
+  : 0);
 
 export class Game {
   // trial: { shift } when the controller's TRY IT opened this page (?try=N): a fresh Recorder
@@ -179,8 +175,8 @@ export class Game {
 
   tier(track) {
     if (this.save.dev.unlockAll) return TRACKS[track].length - 1;
-    if (this.labTier && this.labTier[track] !== undefined) return this.labTier[track];
-    return Math.max(this.save.own[track], issuedBy(this.save.day)[track] || 0);
+    if (this.labTier && this.labTier[track] !== undefined) return clampTier(track, this.labTier[track]);
+    return clampTier(track, Math.max(this.save.own[track] || 0, issuedBy(this.save.day)[track] || 0));
   }
   get sensor() { return SENSORS[this.tier('sensor')]; }
   get tone() { return TONES[this.tier('tone')]; }
@@ -221,6 +217,14 @@ export class Game {
     this.lastLive = { colors, w: sensor.w, h: sensor.h };
     this.perf.render = performance.now() - t0;
     return true;
+  }
+
+  // The live picture developed at any grade, for the requisition cards' windows: { colors, w,
+  // h } (a copy: the developer reuses its buffers), or null without a camera.
+  develop(zoom = 1, sensor = this.sensor, tone = this.tone) {
+    const rgba = this.grabFrame(zoom);
+    if (!rgba) return null;
+    return { colors: this.dev.process(rgba, W, H, sensor.w, sensor.h, tone, this.theme, true).slice(), w: sensor.w, h: sensor.h };
   }
 
   noSignal([x, y, w, h] = [0, 0, W, H]) {
@@ -279,7 +283,7 @@ export class Game {
       verdict = judgeSelected(A, o.requests, focus, ctx);
       const pick = verdict.pick;
       if (pick) {
-        const merit = meritFor(pick.def, photo.sensor, pick.score);
+        const merit = meritFor(pick.def, photo.sensor, pick.score, o);
         pick.req.done = true; pick.req.photo = photo.id; pick.req.merit = merit;
         o.earned += merit; this.save.merit += merit; this.save.earned += merit;
         photo.verdict = { ok: true, key: pick.req.key, text: requestText(pick.req), merit, marks: pick.marks || [] };
@@ -316,10 +320,16 @@ export class Game {
     this.persist();
   }
 
+  // A new work order. A one-shift card signed for on the requisition form (save.boon) goes on
+  // it and is used up: SPARE ROLL adds film, QUOTA WAIVER takes one off the quota, OVERTIME
+  // raises what every filing pays (meritFor).
   startShift() {
     const seed = (Date.now() ^ (this.save.day * 2654435761)) >>> 0;
     const { requests, quota } = makeOrder(this.save.day, seeded(seed), this.store.list);
-    this.save.order = { requests, quota, film: this.filmSize, filmMax: this.filmSize, earned: 0, shots: 0, seed, day: this.save.day };
+    const o = { requests, quota, film: this.filmSize, filmMax: this.filmSize, earned: 0, shots: 0, seed, day: this.save.day };
+    this.save.order = startWith(o, this.save.boon);
+    this.save.boon = null;
+    this.save.offer = null;
     this.save.phase = 'order';
     this.save.selfMisses = 0;
     this.save.settings.hud = 0; // every new work order starts with the list showing, top left
@@ -337,7 +347,7 @@ export class Game {
   confirm(photo) {
     const o = this.order, v = photo.verdict, r = o && v && v.soft && o.requests[v.i];
     if (!r || r.key !== v.key || r.done || r.withdrawn) return false;
-    const merit = meritFor(REQUESTS[r.key], photo.sensor, 0.8);
+    const merit = meritFor(REQUESTS[r.key], photo.sensor, 0.8, o);
     r.done = true; r.photo = photo.id; r.merit = merit;
     o.earned += merit; this.save.merit += merit; this.save.earned += merit;
     const marks = (v.marks || []).map((m) => (m.label ? { ...m, label: m.label.replace(/\?$/, '') } : m));
@@ -385,17 +395,22 @@ export class Game {
     this.startShift();
   }
 
-  buy(track) {
-    const item = SHOP.find((s) => s.track === track);
-    const next = this.save.own[track] + 1;
-    if (next >= item.costs.length) return 'max';
-    if (this.tier(track) >= next) { this.save.own[track] = next; this.persist(); return 'issued'; }
-    const cost = item.costs[next];
-    if (this.save.merit < cost) return 'poor';
-    this.save.merit -= cost;
-    this.save.own[track] = next;
-    this.persist();
-    return 'ok';
+  // The requisition form's cards for the shift just closed. They're drawn once and kept in the
+  // save, so leaving and coming back shows the same three (requisitions.js).
+  offer() {
+    const s = this.save;
+    if (!s.offer || s.offer.day !== s.day) {
+      s.offer = makeOffer(s, seeded(((this.order && this.order.seed) || Date.now()) ^ 0x5bd1e995));
+      this.persist();
+    }
+    return s.offer;
+  }
+
+  // Sign for card i: 'ok', or why not ('poor', 'taken').
+  take(i) {
+    const res = takeCard(this.save, this.offer(), i);
+    if (res === 'ok') this.persist();
+    return res;
   }
 }
 

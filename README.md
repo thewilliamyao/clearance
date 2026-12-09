@@ -6,7 +6,7 @@ The full source is on the [`source`](https://github.com/thewilliamyao/clearance/
 
 A game for a home-made digicam, prototyped as a web app. The camera faces out, the screen faces you, and the buttons are a SHUTTER, a 4-way control wheel with a round OK button in the middle, and SELECT. You are Recorder 3-17 of the Office of Civic Record. Each shift the Office hands you a work order, you walk around and photograph what it asks for, and the unit's recognition modules decide whether the photo counts. The requests escalate over seven shifts: colours and shapes, then objects, people, how people feel, what the model thinks of them, and finally you.
 
-The picture starts as 40x30 blobs of ink and paper and gets clearer as your clearance rises: more pixels, more tones, then colour.
+The picture starts as 40x30 blobs of ink and paper and gets clearer as your clearance rises: more pixels, more tones, up to 160x120 in 8 tones. It stays pixel art: never a normal camera picture, never colour.
 
 ![The same room at every grade the camera can earn](docs/ladder.png)
 
@@ -26,12 +26,12 @@ What Recorders filed on shift 5, from every unit that shares: https://thewilliam
 
 | Unit | Phone | Keyboard |
 |---|---|---|
-| SHUTTER | red button, or tap the screen | Space |
+| SHUTTER | the red button | Space |
 | D-pad | the control wheel | arrows or WASD |
 | OK | OK, in the middle of the wheel | Enter or Z |
 | SELECT | the small ☰ key | Esc or Tab |
 
-In the viewfinder the work order is a list in the top left corner. ▴ ▾ picks the request you're aiming at (a photo is judged only for that one), ◂ ▸ zooms once you've earned the lens, and SELECT opens the menu. For colours and shapes the unit shows live what it sees: a reading under the list, and a red outline around a shape it has found. When the quota is met the Office offers to end the shift. The unit is always sideways: on a phone held upright it is turned a quarter, so turn the phone to the left (with rotation lock on it stays that way). On a phone, Share ▸ Add to Home Screen gives you full screen; if you added it before Nov 25, remove it and add it again. Film is scarce: the FILM box shows what's left of the shift's film and flashes after each photo, white, or red once you're running short.
+In the viewfinder the work order is a list in the top left corner. ▴ ▾ picks the request you're aiming at (a photo is judged only for that one), ◂ ▸ zooms once you've earned the lens, and SELECT opens the menu. For colours and shapes the unit shows live what it sees: a reading under the list, and a red outline around a shape it has found. When the quota is met the Office offers to end the shift. After each shift the Office deals three requisition cards (a sharper sensor, more tones, a zoom lens, more film, live tracking boxes, or something for the next shift only: a spare roll, overtime pay, a quota waiver) and you sign for one, if your merit covers it. A tap on the screen works on what's under your finger: a button, a request in the list, a menu row (tap once to highlight, again to choose); it never takes a photo. The unit is always sideways: on a phone held upright it is turned a quarter, so turn the phone to the left (with rotation lock on it stays that way). On a phone, Share ▸ Add to Home Screen gives you full screen; if you added it before Nov 25, remove it and add it again. Film is scarce: the FILM box shows what's left of the shift's film and flashes after each photo, white, or red once you're running short, and the Office warns at 2 frames and at the last one. Run out of film short of the quota and your unit is recalled: the game is over. Settings ▸ SCREEN shows the game as a greyscale or a black and white screen would.
 
 ## How it recognises things
 

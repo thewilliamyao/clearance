@@ -19,6 +19,18 @@ export function mix(a, b, t) {
   return rgb(ch(A[0], B[0]), ch(A[1], B[1]), ch(A[2], B[2]));
 }
 
+// Settings ▸ SCREEN: how a different panel would show the picture. 'grey' is a greyscale
+// screen; 'mono' a black and white one (1-bit: a Sharp memory LCD, a mono OLED, e-paper), with
+// ink as black, paper as white, the Office's red as black, and every tone between them in a
+// 4x4 ordered dither (still from frame to frame, like the live view's own). The tones are
+// placed in linear light, as mix() makes them, so the theme's mid tone (dim text) comes out as
+// an even 50% checker and a picture's tone ramp keeps its steps.
+export const SCREENS = ['colour', 'grey', 'mono'];
+const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
+const luma = (c) => ((c & 255) * 77 + ((c >>> 8) & 255) * 150 + ((c >>> 16) & 255) * 29) >> 8;
+const LIN = Float32Array.from({ length: 256 }, (_, v) => Math.pow(v / 255, 2.2));
+const linLuma = (c) => 0.299 * LIN[c & 255] + 0.587 * LIN[(c >>> 8) & 255] + 0.114 * LIN[(c >>> 16) & 255];
+
 export class Screen {
   constructor(canvas) {
     this.canvas = canvas;
@@ -26,9 +38,36 @@ export class Screen {
     this.img = this.ctx ? this.ctx.createImageData(W, H) : { data: new Uint8ClampedArray(W * H * 4) };
     this.buf = new Uint32Array(this.img.data.buffer);
     this.saved = new Uint32Array(W * H);
+    this.mode = 'colour'; // main.js sets it from Settings ▸ SCREEN, with the theme's colours:
+    this.ink = 0; this.paper = 0xffffffff; this.red = 0;
   }
 
-  present() { if (this.ctx) this.ctx.putImageData(this.img, 0, 0); }
+  // Only what's shown changes: buf (and every photo taken) stays in colour.
+  present() {
+    if (!this.ctx) return;
+    if (this.mode !== 'grey' && this.mode !== 'mono') { this.ctx.putImageData(this.img, 0, 0); return; }
+    if (!this.out) { this.out = this.ctx.createImageData(W, H); this.out32 = new Uint32Array(this.out.data.buffer); }
+    this.shown(this.mode, this.out32);
+    this.ctx.putImageData(this.out, 0, 0);
+  }
+  shown(mode, out) {
+    const src = this.buf, n = src.length;
+    if (mode === 'grey') {
+      for (let i = 0; i < n; i++) { const v = luma(src[i]); out[i] = ((255 << 24) | (v << 16) | (v << 8) | v) >>> 0; }
+      return out;
+    }
+    const lo = linLuma(this.ink), span = Math.max(1e-6, linLuma(this.paper) - lo), BLACK = 0xff000000, WHITE = 0xffffffff;
+    for (let y = 0, i = 0; y < H; y++) {
+      const row = (y & 3) * 4;
+      for (let x = 0; x < W; x++, i++) {
+        const c = src[i];
+        if (c === this.ink || c === this.red) { out[i] = BLACK; continue; }
+        if (c === this.paper) { out[i] = WHITE; continue; }
+        out[i] = (linLuma(c) - lo) / span > BAYER4[row + (x & 3)] ? WHITE : BLACK;
+      }
+    }
+    return out;
+  }
   clear(c) { this.buf.fill(c); }
   snapshot() { this.saved.set(this.buf); }
   restore() { this.buf.set(this.saved); }
@@ -146,6 +185,22 @@ export class Screen {
         const tx = dx + x;
         if (tx < 0 || tx >= W) continue;
         buf[ty * W + tx] = colors[sy * w + Math.min(w - 1, ((x * w) / dw) | 0)];
+      }
+    }
+  }
+
+  // A window onto a w*h picture drawn `scale` screen pixels per picture pixel: the rectangle
+  // (dx, dy, dw, dh) shows the middle of it, at the size it would have full screen.
+  blitWindow(colors, w, h, dx, dy, dw, dh, scale) {
+    const buf = this.buf, ox = Math.round((w * scale - dw) / 2), oy = Math.round((h * scale - dh) / 2);
+    for (let y = 0; y < dh; y++) {
+      const ty = dy + y;
+      if (ty < 0 || ty >= H) continue;
+      const sy = Math.max(0, Math.min(h - 1, Math.floor((oy + y) / scale)));
+      for (let x = 0; x < dw; x++) {
+        const tx = dx + x;
+        if (tx < 0 || tx >= W) continue;
+        buf[ty * W + tx] = colors[sy * w + Math.max(0, Math.min(w - 1, Math.floor((ox + x) / scale)))];
       }
     }
   }
